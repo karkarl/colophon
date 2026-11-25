@@ -89,9 +89,9 @@ async function inspectorInputBehavior(browser, profile, url, prototype) {
         document.querySelector("#inspect-btn").click();
         document.querySelector('[data-proto-node-id="picker"]').click();
       } else {
+        await selectPage("components");
         await setInspectMode(true);
-        const row = [...document.querySelectorAll("[data-component-layer-path]")].find(e => e.querySelector('button[title="subtle-picker"]'));
-        row.querySelector("button").click();
+        document.querySelector('[data-ds-node-id="subtle-picker"]').click();
       }
     })()`);
     const chosen = prototype ? "valueAtPath(state.proto.doc, state.selectedPath)" : "selectedComponentNode()";
@@ -154,6 +154,45 @@ async function inspectorInputBehavior(browser, profile, url, prototype) {
       })()`);
       assert.equal(colors[0], colors[1], "Prototype inspector keeps toolbar text color");
       assert.equal(colors[2], colors[3], "Prototype inspector keeps toolbar surface");
+    } else {
+      const before = await evaluate(`(async () => {
+        await selectPage("components");
+        InspectCanvas.zoomTo(.5);
+        const node = document.querySelector('[data-ds-node-id="example-screen-deploys"]');
+        InspectCanvas.reveal(node);
+        state.suppressInspectClickUntil = 0;
+        node.click();
+        const rect = node.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+          left: rect.left, top: rect.top, doc: JSON.stringify(state.componentsDoc), history: state.componentPast.length,
+          focus: document.activeElement?.outerHTML.slice(0, 120), hit: document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.outerHTML.slice(0, 120) };
+      })()`);
+      await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+      await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: before.x, y: before.y, button: "left", clickCount: 1 });
+      await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: before.x + 60, y: before.y + 35, button: "left", buttons: 1 });
+      await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: before.x + 60, y: before.y + 35, button: "left", clickCount: 1 });
+      await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+      const panned = await evaluate(`(() => {
+        const rect = document.querySelector('[data-ds-node-id="example-screen-deploys"]').getBoundingClientRect();
+        return { left: rect.left, top: rect.top, doc: JSON.stringify(state.componentsDoc), history: state.componentPast.length, panning: InspectCanvas.panning() };
+      })()`);
+      assert.ok(Math.abs(panned.left - before.left - 60) < 1 && Math.abs(panned.top - before.top - 35) < 1,
+        `real Space drag pans over an editable freeform layer: dx=${panned.left - before.left}, dy=${panned.top - before.top}, focus=${before.focus}, hit=${before.hit}`);
+      assert.equal(panned.doc, before.doc, "pan never moves the selected layer in the document");
+      assert.equal(panned.history, before.history, "pan creates no history entry");
+      assert.equal(panned.panning, false, "real pointer capture and Space release finish panning");
+      const anchor = { x: before.x + 60, y: before.y + 35 };
+      const widthBefore = await evaluate(`document.querySelector('[data-ds-node-id="example-screen-deploys"]').getBoundingClientRect().width`);
+      await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", ...anchor, deltaX: 0, deltaY: -120, modifiers: 2 });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const zoomed = await evaluate(`(() => {
+        const rect = document.querySelector('[data-ds-node-id="example-screen-deploys"]').getBoundingClientRect();
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, doc: JSON.stringify(state.componentsDoc) };
+      })()`);
+      assert.ok(zoomed.width > widthBefore, "real Ctrl wheel zooms the artboard");
+      assert.ok(Math.abs(zoomed.left + zoomed.width / 2 - anchor.x) < 1 &&
+        Math.abs(zoomed.top + zoomed.height / 2 - anchor.y) < 1, "real wheel zoom preserves the point beneath the pointer");
+      assert.equal(zoomed.doc, before.doc, "wheel zoom leaves authored geometry untouched");
     }
   } finally {
     const exited = new Promise((resolve) => child.once("exit", resolve));
@@ -1176,29 +1215,23 @@ async function shellBehavior(kind) {
     await waitFor(".page-edit-toggle");
     await openOrganizer();
     document.querySelector("#inspect-btn").click();
-    await waitFor(".component-layer-group");
+    await waitFor("#inspect-viewport");
     check(!document.querySelector(".page-organization") && !state.editingPage, "entering Inspect closes page editing");
-    check(document.querySelectorAll(".component-layer-group").length === registry.length, "Inspect retains the entire registry");
-    const fieldGroup = [...document.querySelectorAll(".component-layer-group")]
-      .find((group) => group.querySelector(".component-layer-name").textContent === "Field");
-    fieldGroup.querySelector(".component-layer-row button").click();
-    await waitUntil(() => state.selection?.path?.[1] === registry.indexOf("Field"), "omitted definition is selectable in Inspect");
-    const selectedPreview = [...document.querySelectorAll("#app [data-ds-node-path]")]
-      .find((node) => node.dataset.dsNodePath === JSON.stringify(state.selection.path));
-    check(!!selectedPreview, "omitted definition has a rendered node for visual editing");
-    selectedPreview.scrollIntoView({ block: "center" });
-    InspectWorkspace.refreshBounds();
-    check(!document.querySelector("#inspect-selection-box").hidden, "omitted definition exposes selection and resize geometry");
-    document.querySelector("#json-tab").click();
-    const draft = JSON.parse(document.querySelector("#inspect-json").value);
-    draft.attrs = { ...draft.attrs, title: "Edited omitted field" };
-    document.querySelector("#inspect-json").value = JSON.stringify(draft);
-    document.querySelector("#inspect-apply-btn").click();
-    await waitUntil(() => selectedComponentNode()?.attrs?.title === "Edited omitted field", "omitted definition remains editable");
-    await expectPreviews(registry, "Inspect renders the entire registry independently of preview placement");
+    check(document.querySelectorAll(".component-layer-group").length === 2 && !document.querySelector("#json-tab"),
+      "Inspect keeps the page's Layers without the JSON panel");
+    await expectPreviews(["Badge", "Button"], "Inspect preserves configured preview order");
+    const selectedPreview = document.querySelector('[data-ds-node-id="button-root"]');
+    InspectCanvas.reveal(selectedPreview);
+    selectedPreview.click();
+    check(!document.querySelector("#inspect-selection-box").hidden, "visible definition exposes selection and resize geometry");
+    const classInput = document.querySelector('#inspect-properties input[aria-label="Class"]');
+    const beforeClass = selectedComponentNode().class;
+    classInput.value = "ds-btn ds-btn-secondary";
+    classInput.dispatchEvent(new Event("change"));
+    await waitUntil(() => selectedComponentNode()?.class === "ds-btn ds-btn-secondary", "visible definition remains editable");
     check(builtin().components.join("|") === "Badge|Button", "visual editing never changes preview placement");
     document.querySelector("#layers-undo-btn").click();
-    await waitUntil(() => !selectedComponentNode()?.attrs?.title, "omitted definition edit supports undo");
+    await waitUntil(() => selectedComponentNode()?.class === beforeClass, "visible definition edit supports undo");
     check(JSON.stringify(DSComp.componentNames(state.componentsDoc)) === JSON.stringify(registry), "full registry survives inspection and editing");
     document.querySelector("#inspect-btn").click();
     await waitUntil(() => previews().join("|") === "Badge|Button", "leaving Inspect restores the configured gallery");
@@ -1215,7 +1248,7 @@ async function shellBehavior(kind) {
     await waitUntil(() => document.activeElement === document.querySelector(".page-title-input") &&
       !!document.querySelector(".page-title-input"), "Add page leaves Inspect and focuses its title");
     check(!state.inspectMode && !document.body.classList.contains("inspect-mode") &&
-      document.querySelector("#design-inspector").hidden && document.querySelector("#component-layers").hidden &&
+      document.querySelector("#design-inspector").hidden && document.querySelector("#canvas-navigation").hidden &&
       document.querySelector("#inspect-btn").getAttribute("aria-pressed") === "false",
       "Add page completes the whole Inspect mode transition");
     await load();
@@ -1589,27 +1622,18 @@ async function shellBehavior(kind) {
     await waitFor("#brand-name");
     check(document.querySelector("#brand-name").textContent === "Northlight notes" && inputFor("Brand name").hidden, "navigation preserves draft text and restores read-only mode");
     if (innerWidth > 720) {
-      document.querySelector("#inspect-btn").click();
-      await waitFor(".preview");
-      check(getComputedStyle(document.querySelector(".page-nav")).display === "none", "component Inspect reserves the workspace for Layers and Properties");
-      pageButton("Brand").click();
-      await waitFor("#brand-name");
+      await setInspectMode(true);
+      check(state.page === "brand" && document.querySelector("#brand-name"), "Inspect stays on Brand");
       const checkInspectLayout = () => {
-        const layers = document.querySelector("#component-layers").getBoundingClientRect();
         const properties = document.querySelector("#design-inspector").getBoundingClientRect();
-        const pages = document.querySelector(".page-nav").getBoundingClientRect();
-        const content = document.querySelector(".page-content").getBoundingClientRect();
-        const leftPanel = properties.left === 0 ? properties : layers;
-        check(leftPanel.right <= pages.left && pages.right <= content.left, "Inspect keeps its docked panel, Pages, and content separate");
+        const layers = document.querySelector("#component-layers").getBoundingClientRect();
+        const content = document.querySelector("#inspect-viewport").getBoundingClientRect();
+        check(layers.left === 0 && layers.right <= content.left, "Layers remains on the left");
         if (innerWidth > 896) {
-          const rightPanel = properties.left === 0 ? layers : properties;
-          check(content.right <= rightPanel.left, "Inspect right panel does not cover content");
-        }
+          check(content.right <= properties.left, "Properties does not cover the canvas");
+        } else check(properties.right <= content.left, "narrow Inspect keeps both rails beside the canvas");
       };
       checkInspectLayout();
-      document.querySelector("#inspector-dock-btn").click();
-      checkInspectLayout();
-      document.querySelector("#inspector-dock-btn").click();
       document.querySelector("#brand-name").click();
       check(state.selection.path.join("/") === "brand" && inputFor("Brand name").hidden, "Inspect still selects brand without editing text");
       for (const pencil of document.querySelectorAll(".inline-text-edit")) {
@@ -1617,7 +1641,7 @@ async function shellBehavior(kind) {
       }
       editFor("Brand name").click();
       check(inputFor("Brand name").hidden, "Inspect cannot accidentally open a hidden inline editor");
-      document.querySelector("#inspect-btn").click();
+      await setInspectMode(false);
       check(getComputedStyle(editFor("Brand name")).display !== "none", "leaving Inspect restores inline-edit controls");
     }
     document.querySelector("#save-btn").click();

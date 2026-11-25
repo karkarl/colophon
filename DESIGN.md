@@ -347,13 +347,42 @@ New pages start empty in edit mode, avoiding automatic duplicates. Deleting a
 page leaves components Unassigned if they have no other home. The built-in page
 retains its fixed title and has no delete action.
 The `brand` page ID is reserved, not a configurable preview destination; report
-collisions without changing their content. In Inspect, Components renders the
-full registry so every layer has visual editing geometry. Leaving Inspect
-restores the configured preview selection without changing placement.
+collisions without changing their content. Inspect keeps the current page, its
+ordered preview selection, foundation sections, and empty states. It never
+navigates to Components or substitutes the full registry.
 
 ### Inspect workspace
 
-Both Colophon and Prototype Inspect use a Layers rail of four spacing-8 units and a Properties
+Colophon Inspect keeps a Layers rail of four spacing-8 units on the left,
+with Pages navigation in a collapsible section above the layer list. Properties
+stays on the right in a five-spacing-8-unit rail. The Layers list follows the
+current page's ordered previews, not the full registry; selecting a layer reveals
+it on the canvas without changing pages. Retain tree drag/reparent, selection
+feedback, duplicate/delete, and undo/redo. There is no JSON panel or expanded
+component definition. Select layers in Layers or directly on the artboards;
+Parent selects their container.
+Component backplates become square artboards on the host's neutral canvas,
+with a host border and `sm` shadow. The current page's layout width is retained
+when entering Inspect, independent of the camera zoom.
+Page and artboard labels use host ink on the neutral canvas. Brand, Configuration,
+and foundation content retain an authored `paper` backplate so their text remains
+legible when the preview theme differs from the host.
+
+Scroll pans; Ctrl/Cmd+scroll or trackpad pinch zooms at the pointer. Space+drag,
+middle-button drag, or Hand pans without moving layers. Provide visible Hand,
+zoom out/in, percentage, and Fit controls using Button/SubtlePicker styling,
+spacing `1` gaps, spacing `2` padding, `sm` control radii, `md` group radius and
+shadow. Inset the group by spacing `5` at the viewport's top right. Use neutral
+host colors and ink focus rings. Zoom spans 10-400%; Fit includes the page and
+leaves room for both toolbars. These are transient camera values, never document
+geometry or undo entries. Escape cancels a pan; blur releases Space. With canvas
+focus, arrows pan, +/- zoom, Shift+1 fits, and Shift+0 restores 100%.
+Keep overlays and drawing, movement, and resizing aligned at every camera
+position. Page changes clear stale selections. At narrow widths, keep Pages and
+Layers in the upper half-height rail on the left, with Properties below them;
+cap the rail at 40% of the viewport.
+
+Prototype Inspect retains a Layers rail of four spacing-8 units and a Properties
 rail of five spacing-8 units. Below their combined width plus five spacing-8
 units of canvas, stack the rails into one column. Editor controls reuse the
 small/caption type styles, spacing 1-4, and radius sm/md. Pointer hit areas use
@@ -414,8 +443,8 @@ directions. Shift constrains frames and area shapes to a square/circle; for line
 and arrows it snaps the direction to 45-degree increments. Enter inserts
 into the selected container without a pointer; Escape cancels. Completion
 returns to Move, and Text focuses the literal-text property. Retain flow layout
-when drawing into a flow container. Keep component instances in the Layers
-rail's Components picker; do not duplicate primitive tools there. Add components
+when drawing into a flow container. Prototype keeps component instances in the Layers
+rail's Components picker; Colophon uses the toolbar instead. Do not duplicate primitive tools there. Add components
 in the toolbar opens a searchable dropdown of the same live component names,
 not a second library. It uses the SubtlePicker/Field patterns, spacing `2`,
 radius `md`, shadow `md`, and a four-spacing-8-unit width bounded by the viewport.

@@ -114,10 +114,11 @@ window.EditorWorkspace = { create(adapter) {
   }
 
   function renderComponentItems(items, names) {
+    if (!items) return;
     items.replaceChildren();
     for (const [kind, label] of names.map((name) => [`component:${name}`, name])) {
       const button = el("button", {
-        type: "button", draggable: String(items.id === "insert-items"), "data-insert-kind": kind, title: `Insert ${label}`,
+        type: "button", draggable: String(items.id === "insert-items" || adapter.schema === "component"), "data-insert-kind": kind, title: `Insert ${label}`,
         onclick: () => {
           const fromMenu = items.id === "component-search-results";
           setTool("move");
@@ -536,11 +537,12 @@ window.EditorWorkspace = { create(adapter) {
     adapter.preview().addEventListener("lostpointercapture", (event) => { if (drawing?.pointerId === event.pointerId) cancel(); });
     $("#inspect-zoom")?.addEventListener("change", (event) => {
       cancel(); adapter.cancelMove();
+      if (adapter.zoomChanged) { adapter.zoomChanged(Number(event.target.value)); return; }
       zoom = Number(event.target.value);
       refresh();
     });
     $("#select-parent-btn").addEventListener("click", selectParent);
-    $("#inspector-dock-btn").addEventListener("click", (event) => {
+    $("#inspector-dock-btn")?.addEventListener("click", (event) => {
       const left = document.body.classList.toggle("properties-left");
       event.currentTarget.setAttribute("aria-pressed", String(left));
       event.currentTarget.textContent = left ? "Properties on right" : "Properties on left";

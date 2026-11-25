@@ -120,6 +120,138 @@ export async function propertyPickerBehavior(slot) {
   }
 }
 
+async function inspectCanvasNavigationBehavior() {
+  const q = (selector) => document.querySelector(selector);
+  const check = (value, message) => { if (!value) throw new Error(`Canvas navigation: ${message}`); };
+  const near = (a, b, message) => check(Math.abs(a - b) < 1, `${message}: ${a} != ${b}`);
+  const savedPages = state.tokens.pages;
+  const original = JSON.stringify(state.componentsDoc), history = state.componentPast.length;
+  const dirty = state.dirty, componentsDirty = state.componentsDirty;
+  try {
+    await setInspectMode(true);
+    check(state.page === "brand" && q("#brand-name") && !q(".preview"), "Brand never jumps to the component gallery");
+    check(!q("#component-layers").hidden && q("#component-layer-tree") && !q("#inspect-json"),
+      "Layers remains available while JSON is absent");
+    await setInspectMode(false);
+    state.tokens.pages = [
+      { id: "components", components: ["Badge"] },
+      { id: "canvas-test", name: "Canvas test", components: ["InspectFixture", "Button"], sections: ["colors"] },
+      { id: "empty-test", name: "Empty test", components: [] },
+    ];
+    await selectPage("canvas-test");
+    const width = q(".page-content").getBoundingClientRect().width;
+    await setInspectMode(true);
+    check(state.page === "canvas-test" && q('[data-foundation-section="colors"]'), "custom page and foundations stay visible");
+    check([...document.querySelectorAll(".preview .cname")].map((node) => node.textContent).join("|") === "InspectFixture|Button", "page order and filtering are unchanged");
+    check([...document.querySelectorAll(".component-layer-name")].map((node) => node.textContent).join("|") === "InspectFixture|Button",
+      "Layers follows only the current page's ordered previews");
+    const layersBounds = q("#component-layers").getBoundingClientRect();
+    check(layersBounds.left === 0 && layersBounds.right <= q("#inspect-viewport").getBoundingClientRect().left,
+      "Layers stays to the left of the canvas");
+    q("#inspect-pages").open = false;
+    check(q("#component-layer-tree").getBoundingClientRect().height > 0, "Layers remains visible when Pages collapses");
+    q("#inspect-pages").open = true;
+    near(q(".page-content").getBoundingClientRect().width, width, "entry preserves the page layout width");
+    check([...document.querySelectorAll(".src")].every((node) => getComputedStyle(node).display === "none"), "definitions are not part of the artboard");
+    const target = () => q('[data-ds-node-id="inspect-board"]');
+    window.InspectCanvas.reveal(target());
+    state.suppressInspectClickUntil = 0;
+    target().click();
+    check(state.page === "canvas-test" && selectedComponentNode()?.id === "inspect-board", "canvas selection never changes page");
+    const port = () => q("#inspect-viewport");
+    const wheel = (extra) => port().dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ...extra }));
+    let before = target().getBoundingClientRect();
+    wheel({ deltaX: 37, deltaY: 61 });
+    let after = target().getBoundingClientRect();
+    near(after.left, before.left - 37, "horizontal wheel pan");
+    near(after.top, before.top - 61, "vertical wheel pan");
+    const rect = port().getBoundingClientRect(), anchor = { clientX: rect.left + 130, clientY: rect.top + 180 };
+    before = after;
+    const point = { x: (anchor.clientX - before.left) / before.width, y: (anchor.clientY - before.top) / before.height };
+    wheel({ ...anchor, deltaY: -120, ctrlKey: true });
+    after = target().getBoundingClientRect();
+    check(after.width > before.width, "Ctrl wheel zooms in");
+    near(after.left + point.x * after.width, anchor.clientX, "pointer-anchored zoom x");
+    near(after.top + point.y * after.height, anchor.clientY, "pointer-anchored zoom y");
+    near(q("#inspect-selection-box").getBoundingClientRect().left, after.left, "selection follows the camera");
+    near(q("#component-layers").getBoundingClientRect().left, layersBounds.left, "panning and zooming do not move Layers");
+    const rowFor = (id) => [...document.querySelectorAll("[data-component-layer-path]")]
+      .find((row) => valueAtPath(state.componentsDoc, JSON.parse(row.dataset.componentLayerPath))?.id === id);
+    rowFor("inspect-flow").querySelector("button").click();
+    check(state.page === "canvas-test" && selectedComponentNode()?.id === "inspect-flow",
+      "left-panel selection reveals a layer without switching pages");
+    check(rowFor("inspect-flow").querySelector("button").getAttribute("aria-pressed") === "true",
+      "Layers selection is exposed accessibly");
+    near(q("#inspect-selection-box").getBoundingClientRect().left,
+      q('[data-ds-node-id="inspect-flow"]').getBoundingClientRect().left, "layer-list selection tracks zoomed canvas geometry");
+    rowFor("inspect-board").querySelector("button").click();
+    const fixedWidth = getComputedStyle(target()).width;
+    q("#canvas-zoom-out").click();
+    check(target().getBoundingClientRect().width < after.width && getComputedStyle(target()).width === fixedWidth, "zoom changes the view, not layout geometry");
+    for (const zoom of [.1, 4, 1]) {
+      q("#inspect-zoom").value = String(zoom);
+      q("#inspect-zoom").dispatchEvent(new Event("change"));
+      near(target().getBoundingClientRect().width, 560 * zoom, `${zoom}x zoom`);
+    }
+    window.InspectCanvas.reveal(target());
+    port().setPointerCapture = () => {};
+    const key = (key, extra = {}) => port().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+    const pointer = (type, x, y, extra = {}) => target().dispatchEvent(new PointerEvent(type, {
+      pointerId: 55, button: 0, bubbles: true, cancelable: true, clientX: x, clientY: y, ...extra,
+    }));
+    const pan = (cancel = false, button = 0) => {
+      before = target().getBoundingClientRect();
+      pointer("pointerdown", before.left + 20, before.top + 20, { button });
+      pointer("pointermove", before.left + 100, before.top + 65, { button });
+      near(target().getBoundingClientRect().left, before.left + 80, "drag pans over a layer without moving it");
+      if (cancel) key("Escape");
+      else pointer("pointerup", before.left + 100, before.top + 65, { button });
+      near(target().getBoundingClientRect().left, before.left + (cancel ? 0 : 80), "pan completion or cancellation");
+    };
+    key(" ", { code: "Space" });
+    pan();
+    port().dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true }));
+    check(!window.InspectCanvas.panning(), "Space releases the hand");
+    q("#canvas-pan-btn").click();
+    pan(true);
+    check(q("#canvas-pan-btn").getAttribute("aria-pressed") === "false", "Escape exits Hand");
+    pan(false, 1);
+    key(" ", { code: "Space" });
+    window.dispatchEvent(new Event("blur"));
+    check(!window.InspectCanvas.panning(), "blur releases Space");
+    before = target().getBoundingClientRect();
+    key("ArrowDown");
+    check(target().getBoundingClientRect().top < before.top, "focused canvas has keyboard panning");
+    const input = q('#inspect-properties input[aria-label="Stable ID"]');
+    const previousZoom = q("#inspect-zoom").value;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true, cancelable: true }));
+    check(q("#inspect-zoom").value === previousZoom, "typing does not zoom");
+    q("#canvas-fit-btn").click();
+    const pageBounds = q(".page-content").getBoundingClientRect(), viewportBounds = port().getBoundingClientRect();
+    check(pageBounds.left >= viewportBounds.left && pageBounds.right <= viewportBounds.right + 1 &&
+      pageBounds.top >= viewportBounds.top && pageBounds.bottom <= viewportBounds.bottom, "Fit contains the full page");
+    await render();
+    near(q(".page-content").getBoundingClientRect().left, pageBounds.left, "rerender retains pan");
+    near(q(".page-content").getBoundingClientRect().width, pageBounds.width, "rerender retains zoom");
+    await selectPage("empty-test");
+    check(!q(".preview") && !state.selection && q("#inspect-selection-box").hidden, "empty page stays empty and clears stale geometry");
+    check(!q(".component-layer-group") && q("#component-layer-tree").textContent.includes("No component layers"),
+      "empty pages do not expose unrelated layers");
+    await selectPage("components");
+    check(document.querySelectorAll(".preview").length === 1 && q(".preview .cname").textContent === "Badge", "built-in filtering survives Inspect");
+    check(document.querySelectorAll(".component-layer-group").length === 1 && q(".component-layer-name").textContent === "Badge",
+      "the built-in page also scopes Layers to its previews");
+    await setInspectMode(false);
+    check(!q("#inspect-viewport") && q("#canvas-navigation").hidden, "leaving Inspect restores the normal page");
+    check(JSON.stringify(state.componentsDoc) === original && state.componentPast.length === history &&
+      state.dirty === dirty && state.componentsDirty === componentsDirty, "camera navigation does not edit or dirty documents");
+  } finally {
+    state.tokens.pages = savedPages;
+    await setInspectMode(false);
+    await selectPage("components");
+  }
+}
+
 export async function inspectWorkspaceBehavior() {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const wait = async (predicate, message) => {
@@ -133,33 +265,36 @@ export async function inspectWorkspaceBehavior() {
   const ds = (id) => query(`[data-ds-node-id="${id}"]`);
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   await wait(() => query(".page-nav-link"), "design did not load");
-  query("#inspect-btn").click();
+  await inspectCanvasNavigationBehavior();
+  await selectPage("components");
+  await setInspectMode(true);
   await wait(() => ds("inspect-board"), "Inspect did not render");
   const index = state.componentsDoc.components.findIndex((component) => component.name === "InspectFixture");
   const pathFor = (id) => window.DSComp.findComponentNodePath(state.componentsDoc, index, id);
   const choose = (id) => {
-    const row = [...document.querySelectorAll("[data-component-layer-path]")].find((node) => node.dataset.componentLayerPath === JSON.stringify(pathFor(id)));
+    const row = [...document.querySelectorAll("[data-component-layer-path]")]
+      .find((row) => row.dataset.componentLayerPath === JSON.stringify(pathFor(id)));
     row.querySelector("button").click();
-    ds(id)?.scrollIntoView({ block: "center" });
     window.InspectWorkspace.refreshBounds();
   };
   const node = () => selectedComponentNode();
   choose("inspect-board");
   const original = JSON.stringify(state.componentsDoc);
-  query("#inspector-dock-btn").click();
-  check(document.body.classList.contains("properties-left"), "properties dock left");
-  if (innerWidth > 896) check(query("#design-inspector").getBoundingClientRect().left === 0, "left properties geometry");
+  check(query("#component-layers").getBoundingClientRect().left === 0, "Layers stays on the left");
+  if (innerWidth > 896) check(query("#design-inspector").getBoundingClientRect().left >= query("#inspect-viewport").getBoundingClientRect().right, "Properties stays on the right");
   else check(query("#component-layers").getBoundingClientRect().bottom <= query("#design-inspector").getBoundingClientRect().top + 1, "narrow panels stack without overlap");
-  query("#inspector-dock-btn").click();
-  check(JSON.stringify(state.componentsDoc) === original && !state.componentsDirty, "docking does not dirty the graph");
+  check(JSON.stringify(state.componentsDoc) === original && !state.componentsDirty, "layer selection does not dirty the graph");
   const { creationToolbarBehavior } = await import("/creation-toolbar-scenario.mjs");
   await creationToolbarBehavior({ schema: "component", choose, node, doc: () => state.componentsDoc,
     history: () => state.componentPast.length, byId: ds, boardId: "inspect-board", flowId: "inspect-flow",
     zoomSelector: "#inspect-zoom", previewSelector: "#app", errorSelector: "#inspect-error" });
-  query("#insert-palette").open = true;
+  const componentItem = (name) => {
+    if (query("#component-tools-menu").hidden) query("#component-menu-btn").click();
+    return query(`#component-search-results [data-insert-kind="component:${name}"]`);
+  };
   const add = async (kind) => {
     const count = state.componentPast.length;
-    if (kind.startsWith("component:")) query(`[data-insert-kind="${kind}"]`).click();
+    if (kind.startsWith("component:")) componentItem(kind.slice("component:".length)).click();
     else {
       document.activeElement?.blur();
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: { frame: "f", rectangle: "r", text: "t" }[kind], bubbles: true }));
@@ -241,7 +376,7 @@ export async function inspectWorkspaceBehavior() {
   check(node().component === "Card", "component inserted as reference");
   choose("inspect-board");
   const beforeCycle = JSON.stringify(state.componentsDoc);
-  query('[data-insert-kind="component:InspectFixture"]').click();
+  componentItem("InspectFixture").click();
   await tick();
   check(query("#inspect-error").textContent.includes("recursive"), "recursive insert reports error");
   check(JSON.stringify(state.componentsDoc) === beforeCycle, "recursive insert rolls back");
@@ -303,8 +438,9 @@ export async function inspectWorkspaceBehavior() {
 
   choose("inspect-board");
   const sourcePath = pathFor(textId);
-  const sourceRow = [...document.querySelectorAll("[data-component-layer-path]")].find((row) => row.dataset.componentLayerPath === JSON.stringify(sourcePath));
   const transfer = new DataTransfer();
+  const sourceRow = [...document.querySelectorAll("[data-component-layer-path]")]
+    .find((row) => row.dataset.componentLayerPath === JSON.stringify(sourcePath));
   sourceRow.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
   const target = ds("inspect-flow");
   const rect = target.getBoundingClientRect();
@@ -327,7 +463,7 @@ export async function inspectWorkspaceBehavior() {
   check(node().id === textId && !node().position, "freeform-to-flow reparent preserves ID and removes absolute position");
   check(state.selection.path.slice(0, -2).join() === pathFor("inspect-flow").join(), "layer moved into intended parent");
 
-  const palette = query('[data-insert-kind="component:Card"]');
+  const palette = componentItem("Card");
   palette.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
   const board = ds("inspect-board");
   const boardRect = board.getBoundingClientRect();
@@ -335,7 +471,8 @@ export async function inspectWorkspaceBehavior() {
   check(!query("#inspect-drop-box").hidden, "palette drop preview");
   drag("drop", board, { clientX: boardRect.left + 40, clientY: boardRect.top + 50 });
   await tick();
-  check(node().position.x === 40 && node().position.y === 50, "palette drop converts coordinates to parent space");
+  check(Math.abs(node().position.x - 40) <= 1 && Math.abs(node().position.y - 50) <= 1,
+    "palette drop converts integer DragEvent coordinates on a fractionally panned artboard to parent space");
   const history = state.componentPast.length;
   palette.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -351,9 +488,11 @@ export async function inspectWorkspaceBehavior() {
     choose(frameId);
     check(!query("#inspect-selection-box").hidden, `selection available in ${theme}`);
     check(getComputedStyle(query("#inspect-selection-box")).borderTopColor !== "rgba(0, 0, 0, 0)", `visible geometry cue in ${theme}`);
+    check(getComputedStyle(query(".preview .head")).color === getComputedStyle(query("#canvas-pan-btn")).color,
+      `artboard labels keep host ink on the neutral canvas in ${theme}`);
   }
   const repeatedTitle = [...document.querySelectorAll('[data-ds-node-id="card-title"]')].at(-1);
-  repeatedTitle.scrollIntoView({ block: "center" });
+  window.InspectCanvas.reveal(repeatedTitle);
   state.suppressInspectClickUntil = 0;
   repeatedTitle.click();
   const actualBounds = repeatedTitle.getBoundingClientRect();
@@ -452,7 +591,8 @@ async function legacyComponentEditingBehavior() {
     selectDesignPath("components.jsonc", ["components", 0, "root"], "Container");
     const root = [...document.querySelectorAll("[data-ds-node-path]")].find((element) => element.dataset.dsNodePath === JSON.stringify(state.selection.path));
     const rect = root.getBoundingClientRect(), transfer = new DataTransfer();
-    q('#insert-items [data-insert-kind="component:Label"]').dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
+    q("#component-menu-btn").click();
+    q('#component-search-results [data-insert-kind="component:Label"]').dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
     const drag = (type) => root.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer,
       clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
     drag("dragover");

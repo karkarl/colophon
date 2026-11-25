@@ -2,7 +2,7 @@
 // which the loopback server serves statically. Keeping the shell tiny avoids
 // template-escaping pain and lets us edit the app without touching wiring.
 
-import { renderInsertPalette, renderWorkspaceControls, renderWorkspaceOverlays } from "./editor-workspace-renderer.mjs";
+import { renderWorkspaceControls, renderWorkspaceOverlays } from "./editor-workspace-renderer.mjs";
 
 export function renderShell() {
   return `<!doctype html>
@@ -15,12 +15,12 @@ export function renderShell() {
     <link rel="stylesheet" href="/property-controls.css" />
     <link rel="stylesheet" href="/inspect-workspace.css" />
   </head>
-  <body>
+  <body class="colophon-editor">
     <div class="topbar">
       <h1>Design System</h1>
       <span id="source-pill" class="source-pill">loading…</span>
       <span class="grow"></span>
-      <button type="button" id="inspect-btn" class="btn" title="Inspect and edit exact design-system JSON" aria-pressed="false">Inspect</button>
+      <button type="button" id="inspect-btn" class="btn" title="Inspect the current page on the canvas" aria-pressed="false">Inspect</button>
       <button type="button" id="reload-btn" class="btn icon-btn" aria-label="Reload from disk" title="Reload from disk">↻</button>
       <div id="theme-switch" class="theme-switch" role="group" aria-label="Preview theme">
         <button type="button" class="theme-btn is-active" data-theme="light" aria-pressed="true" title="Light theme preview">Light</button>
@@ -38,19 +38,18 @@ export function renderShell() {
       <button type="button" id="save-btn" class="btn primary" disabled>Save to repo</button>
     </div>
     <div id="validation-slot" aria-live="polite"></div>
-    <aside id="component-layers" class="component-layers" hidden>
+    <aside id="component-layers" class="component-layers" aria-label="Layers" hidden>
+      <details id="inspect-pages" open>
+        <summary>Pages</summary>
+        <div id="inspect-page-navigation"></div>
+      </details>
       <div class="inspector-panel-head">
-        <div>
-          <strong>Layers</strong>
-          <span class="panel-hint">components.jsonc</span>
-        </div>
+        <strong>Layers</strong>
         <div class="history-actions">
           <button type="button" id="layers-undo-btn" class="panel-icon-btn" title="Undo" aria-label="Undo" disabled>↶</button>
           <button type="button" id="layers-redo-btn" class="panel-icon-btn" title="Redo" aria-label="Redo" disabled>↷</button>
         </div>
       </div>
-      ${renderInsertPalette()}
-      ${renderWorkspaceControls()}
       <div id="component-layer-tree" class="component-layer-tree"></div>
       <div class="layer-actions">
         <button type="button" id="layers-duplicate-btn" class="btn" disabled>Duplicate</button>
@@ -60,29 +59,29 @@ export function renderShell() {
     <div class="wrap"><div id="app"></div></div>
     <aside id="design-inspector" class="design-inspector" hidden>
       <div class="design-inspector-head">
-        <div>
-          <div id="inspect-title" class="inspect-title">No selection</div>
-          <code id="inspect-path" class="inspect-path"></code>
-        </div>
+        <div id="inspect-title" class="inspect-title">No selection</div>
         <button type="button" id="inspect-attach-btn" class="btn" disabled>Send to chat</button>
       </div>
-      <div class="inspector-tabs" role="tablist" aria-label="Inspector view">
-        <button type="button" id="properties-tab" role="tab" aria-selected="true" class="is-active">Properties</button>
-        <button type="button" id="json-tab" role="tab" aria-selected="false">JSON</button>
-      </div>
-      <button type="button" id="inspector-dock-btn" class="btn" aria-pressed="false">Properties on left</button>
-      <div id="inspect-properties" class="inspector-panel" role="tabpanel"></div>
-      <div id="inspect-json-panel" class="inspector-panel json-panel" role="tabpanel" hidden>
-        <textarea id="inspect-json" aria-label="Selected design-system JSON" spellcheck="false" disabled></textarea>
-        <div class="design-inspector-actions">
-          <span></span>
-          <button type="button" id="inspect-apply-btn" class="btn primary" disabled>Apply JSON</button>
-        </div>
-      </div>
+      ${renderWorkspaceControls({ zoom: false })}
+      <div id="inspect-properties" class="inspector-panel" aria-label="Properties"></div>
       <div class="inspector-status">
         <span id="inspect-error" role="alert"></span>
       </div>
     </aside>
+    <div id="canvas-navigation" role="group" aria-label="Canvas navigation" hidden>
+      <button type="button" id="canvas-pan-btn" class="btn" aria-pressed="false" title="Pan canvas (H); hold Space or drag with the middle mouse button">Hand</button>
+      <button type="button" id="canvas-zoom-out" class="btn" aria-label="Zoom out" title="Zoom out (-)">-</button>
+      <label class="inspect-sr-only" for="inspect-zoom">Canvas zoom</label>
+      <select id="inspect-zoom" aria-label="Canvas zoom">
+        <option value="0.1">10%</option><option value="0.25">25%</option>
+        <option value="0.5">50%</option><option value="0.75">75%</option>
+        <option value="1" selected>100%</option><option value="1.5">150%</option>
+        <option value="2">200%</option><option value="4">400%</option>
+      </select>
+      <button type="button" id="canvas-zoom-in" class="btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+      <button type="button" id="canvas-fit-btn" class="btn" title="Fit page (Shift+1)">Fit</button>
+    </div>
+    <span id="canvas-navigation-help" class="inspect-sr-only">Scroll to pan. Pinch or Ctrl/Cmd+scroll to zoom at the pointer. Hold Space and drag, use the middle mouse button, or choose Hand to pan. Focus the canvas and use arrow keys to pan, plus or minus to zoom, Shift+1 to fit, and Shift+0 for 100%.</span>
     ${renderWorkspaceOverlays()}
     <link rel="stylesheet" href="/components-interactions.css" />
     <script src="/components-interactions.js"></script>

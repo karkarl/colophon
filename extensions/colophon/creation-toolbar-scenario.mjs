@@ -92,9 +92,10 @@ export async function creationToolbarBehavior({ schema, choose, node, doc, histo
 
   q("#component-menu-btn").click();
   check(document.activeElement === q("#component-search"), "component menu focuses search");
-  const libraryNames = [...q("#insert-items").querySelectorAll("button")].map((button) => button.textContent);
+  const libraryNames = schema === "component" ? window.DSComp.componentNames(doc())
+    : [...q("#insert-items").querySelectorAll("button")].map((button) => button.textContent);
   check(q("#component-search-results").children.length === libraryNames.length, "dropdown reads the same live library");
-  const pickerHeader = getComputedStyle(q("#insert-palette summary"));
+  const pickerHeader = getComputedStyle(q("#insert-palette summary") || q("#component-tools-menu"));
   for (const element of [q("#component-search"), ...q("#component-search-results").children]) {
     const style = getComputedStyle(element);
     check(style.fontSize === pickerHeader.fontSize && style.lineHeight === pickerHeader.lineHeight, "flyout typography matches the Components header");
@@ -133,7 +134,8 @@ export async function creationToolbarBehavior({ schema, choose, node, doc, histo
       choose(flow ? flowId : boardId);
       q(zoomSelector).value = String(zoom);
       q(zoomSelector).dispatchEvent(new Event("change"));
-      byId(flow ? flowId : boardId).scrollIntoView({ block: "center" });
+      if (schema === "component") window.InspectCanvas.reveal(byId(flow ? flowId : boardId));
+      else byId(flow ? flowId : boardId).scrollIntoView({ block: "center" });
       await tick();
       activate(kind);
       check(q(`[data-tool="${kind}"]`).getAttribute("aria-pressed") === "true", `${kind} activated before ${cancel || "create"}`);

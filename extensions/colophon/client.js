@@ -20,7 +20,7 @@ let state = {
   dirty: false, componentsDirty: false, mode: "normal", proposal: null,
   theme: "light", validation: null, page: "brand", pageNavScrollTop: 0, editingPage: null, organization: null,
   inspectMode: false, selection: null,
-  inspectorTab: "properties", componentPast: [], componentFuture: [], dragPath: null,
+  componentPast: [], componentFuture: [], dragPath: null,
   freeformDrag: null, suppressInspectClickUntil: 0,
   spacingSnap: true,
 };
@@ -160,13 +160,6 @@ function valueAtPath(root, path) {
   return value;
 }
 
-function replaceAtPath(root, path, value) {
-  if (!path.length) throw new Error("The root document cannot be replaced here.");
-  const parent = valueAtPath(root, path.slice(0, -1));
-  if (parent == null) throw new Error("The selected element no longer exists.");
-  parent[path[path.length - 1]] = value;
-}
-
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -288,7 +281,6 @@ async function applyComponentMutation(mutator, { selectPath = null } = {}) {
     state.design.componentsDoc = state.componentsDoc;
     restoreComponentSelection(beforeSelection);
     renderInspector();
-    renderComponentLayers();
     $("#inspect-error").textContent = error.message || String(error);
     return false;
   }
@@ -325,6 +317,7 @@ function selectionRoot(file) {
 function selectDesignElement(target) {
   const file = target.dataset.designFile;
   const path = JSON.parse(target.dataset.designPath || "[]");
+  if (file === "components.jsonc" && path.length === 2) path.push("root");
   selectDesignPath(file, path, target.dataset.designLabel || path.at(-1));
 }
 
@@ -342,17 +335,6 @@ function componentLayerLabel(node) {
   if (!node || typeof node !== "object") return { icon: "?", detail: "Unknown layer" };
   if (node.component) return { icon: "◇", detail: node.id || node.component };
   return { icon: "<>", detail: node.id || node.el || "Element" };
-}
-
-function setInspectorTab(tab) {
-  state.inspectorTab = tab === "json" ? "json" : "properties";
-  const properties = state.inspectorTab === "properties";
-  $("#properties-tab")?.classList.toggle("is-active", properties);
-  $("#properties-tab")?.setAttribute("aria-selected", String(properties));
-  $("#json-tab")?.classList.toggle("is-active", !properties);
-  $("#json-tab")?.setAttribute("aria-selected", String(!properties));
-  $("#inspect-properties").hidden = !properties;
-  $("#inspect-json-panel").hidden = properties;
 }
 
 const {
@@ -412,8 +394,8 @@ function renderComponentProperties() {
   if (!node) {
     slot.append(el("div", { class: "properties-empty" },
       state.selection?.file === "components.jsonc"
-        ? "Select an element layer in the canvas or Layers panel to edit Auto Layout."
-        : "Structured properties are available for component layers. Use the JSON tab for this design token."));
+        ? "Select a layer on the artboard or in Layers to edit its properties."
+        : "Select a component layer to edit its properties. Design tokens use the controls on the page."));
     return;
   }
 
@@ -646,21 +628,27 @@ function clearDropClasses() {
 
 function renderComponentLayerNode(node, path, depth, root = false) {
   const label = componentLayerLabel(node);
+  const selected = state.selection?.file === "components.jsonc" && pathKey(path) === pathKey(state.selection.path);
   const row = el("div", {
-    class: `component-layer-row${state.selection?.file === "components.jsonc" && pathKey(path) === pathKey(state.selection.path) ? " is-selected" : ""}`,
+    class: `component-layer-row${selected ? " is-selected" : ""}`,
     draggable: !root && node && typeof node === "object" ? "true" : "false",
     style: `--layer-depth:${depth}`,
     "data-component-layer-path": pathKey(path),
   });
-  row.append(el("button", { type: "button", title: label.detail },
+  row.append(el("button", { type: "button", title: label.detail, "aria-pressed": String(selected) },
     el("span", { class: "layer-icon" }, label.icon),
     label.detail,
     node?.id ? el("span", { class: "layer-id" }, ` · ${node.el || node.component || ""}`) : ""));
   row.querySelector("button").addEventListener("click", () => {
-    const pageChanged = state.page !== "components";
-    state.page = "components";
+    const element = [...document.querySelectorAll("#inspect-viewport [data-ds-node-path]")]
+      .find((element) => element.dataset.dsNodePath === pathKey(path));
+    if (element) {
+      window.InspectWorkspace?.rememberSelection(element);
+      window.InspectCanvas?.reveal(element);
+    }
     selectDesignPath("components.jsonc", path, label.detail);
-    if (pageChanged) render();
+    [...document.querySelectorAll("[data-component-layer-path]")]
+      .find((row) => row.dataset.componentLayerPath === pathKey(path))?.querySelector("button")?.focus({ preventScroll: true });
   });
   if (!root && node && typeof node === "object") {
     row.addEventListener("dragstart", (event) => {
@@ -713,24 +701,19 @@ function renderComponentLayerNode(node, path, depth, root = false) {
 
 function renderComponentLayers() {
   const slot = $("#component-layer-tree");
-  if (!slot) return;
   const scrollTop = slot.scrollTop;
   const scrollLeft = slot.scrollLeft;
-  slot.textContent = "";
-  const components = state.componentsDoc?.components || [];
-  for (const [index, component] of components.entries()) {
+  slot.replaceChildren();
+  for (const preview of document.querySelectorAll("#inspect-viewport .preview[data-design-path]")) {
+    const path = JSON.parse(preview.dataset.designPath);
+    const component = valueAtPath(state.componentsDoc, path);
     if (!component?.root) continue;
     const group = el("section", { class: "component-layer-group" },
-      el("div", { class: "component-layer-name" }, component.name || `Component ${index + 1}`));
-    group.append(renderComponentLayerNode(component.root, ["components", index, "root"], 0, true));
+      el("div", { class: "component-layer-name" }, component.name));
+    group.append(renderComponentLayerNode(component.root, [...path, "root"], 0, true));
     slot.append(group);
   }
-  if (!slot.childNodes.length) slot.append(el("div", { class: "properties-empty" }, "No component layers."));
-  const selected = selectedComponentNode();
-  const editable = !!selected && state.selection.path.at(-2) === "children";
-  $("#layers-duplicate-btn").disabled = !editable;
-  $("#layers-delete-btn").disabled = !editable;
-  updateHistoryButtons();
+  if (!slot.childNodes.length) slot.append(el("div", { class: "properties-empty" }, "No component layers on this page."));
   slot.scrollTop = scrollTop;
   slot.scrollLeft = scrollLeft;
 }
@@ -739,17 +722,14 @@ function renderInspector() {
   const selection = state.selection;
   const valid = !!selection;
   $("#inspect-title").textContent = valid ? selection.label : "No selection";
-  const selectionPath = valid ? `${selection.file}${selection.file === "DESIGN.md" ? " (normalized tokens)" : ""}${pointerFor(selection.path)}` : "";
-  $("#inspect-path").textContent = selectionPath;
-  $("#inspect-path").title = selectionPath;
-  $("#inspect-json").disabled = !valid;
-  $("#inspect-json").value = valid ? JSON.stringify(valueAtPath(selectionRoot(selection.file), selection.path), null, 2) : "";
-  $("#inspect-apply-btn").disabled = !valid;
   $("#inspect-attach-btn").disabled = !valid;
   $("#inspect-error").textContent = "";
   renderComponentProperties();
   renderComponentLayers();
-  setInspectorTab(state.inspectorTab);
+  const editable = !!selectedComponentNode() && state.selection.path.at(-2) === "children";
+  $("#layers-duplicate-btn").disabled = !editable;
+  $("#layers-delete-btn").disabled = !editable;
+  updateHistoryButtons();
   window.InspectWorkspace?.refresh();
 }
 
@@ -809,14 +789,10 @@ function updateFreeformPosition(path, x, y) {
     const input = $(`[data-position-axis="${axis}"]`);
     if (input) input.value = String(axis === "x" ? x : y);
   }
-  const selected = selectedComponentNode();
-  if (selected && pathKey(state.selection.path) === key) {
-    $("#inspect-json").value = JSON.stringify(selected, null, 2);
-  }
 }
 
 function beginFreeformDrag(event) {
-  if (!state.inspectMode || event.button !== 0 || state.freeformDrag || window.InspectWorkspace?.busy() || window.InspectWorkspace?.wantsCreate()) return;
+  if (!state.inspectMode || event.button !== 0 || state.freeformDrag || window.InspectCanvas?.panning() || window.InspectWorkspace?.busy() || window.InspectWorkspace?.wantsCreate()) return;
   const target = freeformDragTarget(event.target);
   if (!target) return;
   const parentRect = target.parentElement?.getBoundingClientRect();
@@ -920,61 +896,6 @@ function postDesignSelection() {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(selection),
   }).catch(() => {});
-}
-
-async function applyInspectorJson() {
-  let root;
-  let previous;
-  let previousComponentsDoc;
-  const priorDirty = state.dirty;
-  const priorComponentsDirty = state.componentsDirty;
-  try {
-    if (!state.selection) return;
-    const next = JSON.parse($("#inspect-json").value);
-    root = selectionRoot(state.selection.file);
-    previous = valueAtPath(root, state.selection.path);
-    if (state.selection.file === "components.jsonc") previousComponentsDoc = clone(state.componentsDoc);
-    replaceAtPath(root, state.selection.path, next);
-    if (state.selection.file === "components.jsonc") {
-      const validation = window.DSComp?.validateComponentsDoc?.(state.componentsDoc, { tokens: state.tokens });
-      if (validation && !validation.ok) {
-        replaceAtPath(root, state.selection.path, previous);
-        throw new Error(validation.errors.join(" "));
-      }
-      state.componentPast.push(previousComponentsDoc);
-      if (state.componentPast.length > 50) state.componentPast.shift();
-      state.componentFuture = [];
-      state.design.componentsDoc = state.componentsDoc;
-      markComponentsDirty();
-    } else {
-      await api("/api/design/validate-draft", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ tokens: state.tokens }),
-      });
-      markDirty();
-    }
-    await render();
-    renderInspector();
-    applyInspectHighlight();
-    postDesignSelection();
-  } catch (error) {
-    if (root && previous !== undefined) {
-      if (state.selection.file === "components.jsonc" && previousComponentsDoc) {
-        state.componentsDoc = previousComponentsDoc;
-        state.design.componentsDoc = state.componentsDoc;
-      } else {
-        replaceAtPath(root, state.selection.path, previous);
-      }
-      state.dirty = priorDirty;
-      state.componentsDirty = priorComponentsDirty;
-      updateSaveButton();
-      await render().catch(() => {});
-      renderInspector();
-      applyInspectHighlight();
-    }
-    $("#inspect-error").textContent = error.message || String(error);
-  }
 }
 
 async function attachDesignSelection() {
@@ -1475,6 +1396,7 @@ async function selectPage(id) {
   if (id === null ? !state.organization : !pageRegistry().some((page) => page.id === id)) return;
   if ((state.organization ? state.organization.pageId : state.page) === id) return;
   if (id !== null) state.page = id;
+  if (state.inspectMode) state.selection = null;
   if (id === "brand" || id === "configuration") state.organization = null;
   if (state.organization) state.organization.pageId = id;
   state.editingPage = state.organization ? state.page : null;
@@ -1702,7 +1624,7 @@ function renderComponentsPage(t) {
   const editing = state.editingPage === page.id && !state.inspectMode;
   content.append(renderPageHeader(page));
   content.append(renderComponents(t, state.componentsDoc || null, {
-    names: state.inspectMode ? undefined : page.components,
+    names: page.components,
     heading: editing ? "Selected previews" : null,
   }));
   return content;
@@ -2076,12 +1998,13 @@ function setTheme(theme) {
 let renderSeq = 0;
 
 async function render() {
+  window.InspectCanvas?.cancel();
   window.InspectWorkspace?.cancel();
   cancelFreeformDrag();
   const gen = ++renderSeq;
   const t = state.tokens;
   const root = $("#app");
-  const previousList = $(".page-nav-list", root);
+  const previousList = $(".page-nav-list");
   if (previousList) state.pageNavScrollTop = previousList.scrollTop;
   window.DSInteractions?.disposeTree(root);
   root.textContent = "";
@@ -2096,11 +2019,17 @@ async function render() {
   const pageContent = organization ? organization.content : await page.render(t);
   if (gen !== renderSeq) { window.DSInteractions?.disposeTree(pageContent); return; }
   content.append(pageContent);
+  const viewport = state.inspectMode ? el("div", {
+    id: "inspect-viewport", tabindex: "0", role: "region", "aria-label": `${page.label} canvas`,
+    "aria-describedby": "canvas-navigation-help",
+  }, content) : content;
+  const navigation = organization?.navigation || renderPageNavigation();
+  $("#inspect-page-navigation").replaceChildren(...(state.inspectMode ? [navigation] : []));
   root.append(el("div", { class: "canvas-layout", onkeydown: organization?.onkeydown },
-    organization?.navigation || renderPageNavigation(), content));
+    ...(!state.inspectMode ? [navigation] : []), viewport));
   applyInspectHighlight();
   positionValidationSlot();
-  const list = $(".page-nav-list", root);
+  const list = $(".page-nav-list");
   list.scrollTop = state.pageNavScrollTop;
   const selected = $(".page-nav-link.is-active", list).getBoundingClientRect();
   const bounds = list.getBoundingClientRect();
@@ -2234,9 +2163,10 @@ function connectEvents() {
 }
 
 async function setInspectMode(enabled) {
+  if (enabled === state.inspectMode) return;
+  window.InspectCanvas?.enter(enabled);
   window.InspectWorkspace?.cancel();
   cancelFreeformDrag();
-  const wasPageEditing = state.editingPage !== null || state.organization !== null;
   state.inspectMode = enabled;
   if (enabled) { state.editingPage = null; state.organization = null; }
   if (enabled && document.activeElement?.matches(".inline-text-input")) document.activeElement.blur();
@@ -2251,26 +2181,10 @@ async function setInspectMode(enabled) {
   $("#component-layers").hidden = !enabled;
   document.body.classList.toggle("inspect-mode", enabled);
   document.body.classList.toggle("inspect-open", enabled);
-  window.InspectWorkspace?.refreshBounds();
-  if (enabled && !state.selection && userPages().some((page) => page.id === state.page)) {
-    const section = BrandLayout.foundationSectionsForPage(state.tokens, state.page)[0];
-    if (section) selectDesignPath(state.design.format === "markdown" ? "DESIGN.md" : "design.json", [section], section);
-  }
-  const selectFirst = enabled && !state.selection && state.componentsDoc?.components?.[0]?.root;
-  if (selectFirst) {
-    state.page = "components";
-    state.selection = {
-      file: "components.jsonc",
-      path: ["components", 0, "root"],
-      label: componentLayerLabel(selectFirst).detail,
-      value: selectFirst,
-    };
-  }
-  const filteredComponents = state.page === "components" && Array.isArray(state.tokens.pages) &&
-    state.tokens.pages.some((page) => page?.id === "components" && page.components !== undefined);
-  if (selectFirst || wasPageEditing || filteredComponents) await render();
-  else renderInspector();
-  if (selectFirst) postDesignSelection();
+  window.InspectWorkspace?.refresh();
+  state.selection = null;
+  await render();
+  window.InspectCanvas?.restoreScroll(enabled);
   positionValidationSlot();
 }
 
@@ -2318,10 +2232,7 @@ window.addEventListener("DOMContentLoaded", () => {
     event.stopImmediatePropagation();
     selectDesignElement(target);
   }, true);
-  $("#inspect-apply-btn")?.addEventListener("click", applyInspectorJson);
   $("#inspect-attach-btn")?.addEventListener("click", attachDesignSelection);
-  $("#properties-tab")?.addEventListener("click", () => setInspectorTab("properties"));
-  $("#json-tab")?.addEventListener("click", () => setInspectorTab("json"));
   $("#layers-undo-btn")?.addEventListener("click", () => restoreComponentHistory("undo"));
   $("#layers-redo-btn")?.addEventListener("click", () => restoreComponentHistory("redo"));
   $("#layers-duplicate-btn")?.addEventListener("click", () => {
