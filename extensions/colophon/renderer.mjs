@@ -20,7 +20,21 @@ export function renderShell() {
       <h1>Design System</h1>
       <span id="source-pill" class="source-pill">loading…</span>
       <span class="grow"></span>
-      <button type="button" id="inspect-btn" class="btn" title="Inspect the current page on the canvas" aria-pressed="false">Inspect</button>
+      <div class="inspect-actions">
+        <div id="canvas-navigation" role="group" aria-label="Canvas navigation" hidden>
+          <button type="button" id="canvas-zoom-out" class="btn" aria-label="Zoom out" title="Zoom out (-)">-</button>
+          <label class="inspect-sr-only" for="inspect-zoom">Canvas zoom</label>
+          <select id="inspect-zoom" aria-label="Canvas zoom">
+            <option value="0.1">10%</option><option value="0.25">25%</option>
+            <option value="0.5">50%</option><option value="0.75">75%</option>
+            <option value="1" selected>100%</option><option value="1.5">150%</option>
+            <option value="2">200%</option><option value="4">400%</option>
+          </select>
+          <button type="button" id="canvas-zoom-in" class="btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button type="button" id="canvas-fit-btn" class="btn" title="Fit page (Shift+1)">Fit</button>
+        </div>
+        <button type="button" id="inspect-btn" class="btn" title="Inspect the current page on the canvas" aria-pressed="false">Inspect</button>
+      </div>
       <button type="button" id="reload-btn" class="btn icon-btn" aria-label="Reload from disk" title="Reload from disk">↻</button>
       <div id="theme-switch" class="theme-switch" role="group" aria-label="Preview theme">
         <button type="button" class="theme-btn is-active" data-theme="light" aria-pressed="true" title="Light theme preview">Light</button>
@@ -68,21 +82,8 @@ export function renderShell() {
         <span id="inspect-error" role="alert"></span>
       </div>
     </aside>
-    <div id="canvas-navigation" role="group" aria-label="Canvas navigation" hidden>
-      <button type="button" id="canvas-pan-btn" class="btn" aria-pressed="false" title="Pan canvas (H); hold Space or drag with the middle mouse button">Hand</button>
-      <button type="button" id="canvas-zoom-out" class="btn" aria-label="Zoom out" title="Zoom out (-)">-</button>
-      <label class="inspect-sr-only" for="inspect-zoom">Canvas zoom</label>
-      <select id="inspect-zoom" aria-label="Canvas zoom">
-        <option value="0.1">10%</option><option value="0.25">25%</option>
-        <option value="0.5">50%</option><option value="0.75">75%</option>
-        <option value="1" selected>100%</option><option value="1.5">150%</option>
-        <option value="2">200%</option><option value="4">400%</option>
-      </select>
-      <button type="button" id="canvas-zoom-in" class="btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
-      <button type="button" id="canvas-fit-btn" class="btn" title="Fit page (Shift+1)">Fit</button>
-    </div>
     <span id="canvas-navigation-help" class="inspect-sr-only">Scroll to pan. Pinch or Ctrl/Cmd+scroll to zoom at the pointer. Hold Space and drag, use the middle mouse button, or choose Hand to pan. Focus the canvas and use arrow keys to pan, plus or minus to zoom, Shift+1 to fit, and Shift+0 for 100%.</span>
-    ${renderWorkspaceOverlays()}
+    ${renderWorkspaceOverlays({ hand: true })}
     <link rel="stylesheet" href="/components-interactions.css" />
     <script src="/components-interactions.js"></script>
     <script src="/shape-geometry.js"></script>

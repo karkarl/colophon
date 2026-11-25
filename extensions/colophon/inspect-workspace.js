@@ -1,14 +1,15 @@
 /* View-only camera: document geometry stays independent of pan and zoom. */
 window.InspectCanvas = (() => {
   const views = new Map();
-  let hand = false, space = false, drag = null, scroll = null, initial = null;
+  let space = false, drag = null, scroll = null, initial = null;
   const viewport = () => $("#inspect-viewport");
   const content = () => $("#inspect-viewport .page-content");
   const camera = () => views.get(state.page);
   const editable = (target) => target?.closest?.("input, textarea, select, [contenteditable], [role=menu], #component-tools-menu");
   const gutter = () => parseFloat(getComputedStyle(document.body).getPropertyValue("--space-5")) || 24;
   const active = () => state.inspectMode && !!viewport() && !!camera();
-  const panning = () => active() && (hand || space || !!drag);
+  const hand = () => window.InspectWorkspace?.tool() === "hand";
+  const panning = () => active() && (hand() || space || !!drag);
 
   function apply() {
     if (!active()) return;
@@ -26,21 +27,15 @@ window.InspectCanvas = (() => {
     select.value = value;
     $("#canvas-zoom-out").disabled = view.zoom <= .1;
     $("#canvas-zoom-in").disabled = view.zoom >= 4;
-    $("#canvas-pan-btn").setAttribute("aria-pressed", String(hand));
-    document.body.classList.toggle("canvas-hand", hand || space);
+    document.body.classList.toggle("canvas-hand", hand() || space);
     document.body.classList.toggle("canvas-panning", !!drag);
-    const rect = viewport().getBoundingClientRect();
-    Object.assign($("#canvas-navigation").style, {
-      top: `${rect.top + gutter()}px`, right: `${innerWidth - rect.right + gutter()}px`,
-      maxWidth: `${Math.max(0, rect.width - gutter() * 2)}px`,
-    });
     window.InspectWorkspace?.refreshBounds();
   }
 
   function zoomTo(value, point) {
     if (!active() || !Number.isFinite(value)) return;
     endPan(true);
-    window.InspectWorkspace?.cancel();
+    window.InspectWorkspace?.cancel({ preserveNavigation: true });
     cancelFreeformDrag();
     const view = camera(), rect = viewport().getBoundingClientRect();
     const anchor = point || { x: rect.width / 2, y: rect.height / 2 };
@@ -55,15 +50,14 @@ window.InspectCanvas = (() => {
   function fit() {
     if (!active()) return;
     endPan(true);
-    window.InspectWorkspace?.cancel();
+    window.InspectWorkspace?.cancel({ preserveNavigation: true });
     cancelFreeformDrag();
     const rect = viewport().getBoundingClientRect(), view = camera(), gap = gutter();
-    const toolbar = $("#canvas-navigation").getBoundingClientRect().height + gap * 2;
     const tools = $("#creation-toolbar").getBoundingClientRect().height + gap * 2;
     view.zoom = Math.max(.1, Math.min(1, (rect.width - gap * 2) / content().scrollWidth,
-      (rect.height - toolbar - tools) / content().scrollHeight));
+      (rect.height - gap - tools) / content().scrollHeight));
     view.x = (rect.width - view.width * view.zoom) / 2;
-    view.y = toolbar;
+    view.y = gap;
     apply();
     window.InspectWorkspace?.announce(`Page fitted at ${Math.round(view.zoom * 100)} percent.`);
   }
@@ -104,7 +98,7 @@ window.InspectCanvas = (() => {
     if (!active() || !content().contains(element)) return;
     const rect = element.getBoundingClientRect(), port = viewport().getBoundingClientRect();
     const gap = gutter(), view = camera();
-    const top = $("#canvas-navigation").getBoundingClientRect().bottom + gap;
+    const top = port.top + gap;
     const bottom = $("#creation-toolbar-position").hidden ? port.bottom - gap
       : $("#creation-toolbar").getBoundingClientRect().top - gap;
     if (rect.left < port.left + gap || rect.right > port.right - gap) view.x += port.left + gap - rect.left;
@@ -113,18 +107,13 @@ window.InspectCanvas = (() => {
   }
 
   window.addEventListener("DOMContentLoaded", () => {
-    $("#canvas-pan-btn").addEventListener("click", () => {
-      window.InspectWorkspace?.cancel(); cancelFreeformDrag();
-      hand = !hand; apply();
-    });
     $("#canvas-zoom-in").addEventListener("click", () => zoomTo(camera().zoom * 1.25));
     $("#canvas-zoom-out").addEventListener("click", () => zoomTo(camera().zoom / 1.25));
     $("#canvas-fit-btn").addEventListener("click", fit);
-    $("#creation-toolbar").addEventListener("click", () => { hand = false; apply(); });
     window.addEventListener("pointerdown", (event) => {
       if (!active() || !event.target.closest?.("#inspect-viewport, #inspect-overlays")) return;
       const background = event.target === viewport();
-      if (event.button !== 1 && !(event.button === 0 && (hand || space || background))) return;
+      if (event.button !== 1 && !(event.button === 0 && (hand() || space || background))) return;
       if (drag || window.InspectWorkspace?.busy() || state.freeformDrag) return;
       event.preventDefault(); event.stopImmediatePropagation();
       const view = camera(), element = viewport();
@@ -161,19 +150,18 @@ window.InspectCanvas = (() => {
     }, { passive: false });
     document.addEventListener("keydown", (event) => {
       if (!active() || editable(event.target)) return;
-      if (event.key === "Escape" && (drag || hand || space)) {
+      if (event.key === "Escape" && (drag || hand() || space)) {
         event.preventDefault(); event.stopImmediatePropagation();
-        resetGesture(); hand = false; apply(); return;
+        resetGesture(); window.InspectWorkspace.setTool("move"); return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey || drag || window.InspectWorkspace?.busy() || state.freeformDrag) return;
       const onCanvas = event.target === document.body || event.target.closest?.("#inspect-viewport");
       if (!onCanvas) return;
-      if (event.code === "Space" && !event.target.closest?.("button, a")) {
+      if (event.code === "Space" && (!event.target.closest?.("button, a") || event.target.closest?.("[data-ds-node-path]"))) {
         event.preventDefault(); space = true; apply();
-      } else if (event.key.toLowerCase() === "h") {
-        event.preventDefault(); window.InspectWorkspace?.cancel(); hand = true; apply();
-      } else if (["v", "f", "r", "o", "l", "t"].includes(event.key.toLowerCase())) {
-        hand = false; apply();
+      } else if (["h", "v"].includes(event.key.toLowerCase())) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        window.InspectWorkspace.setTool(event.key.toLowerCase() === "h" ? "hand" : "move");
       } else if (["+", "=", "-"].includes(event.key)) {
         event.preventDefault(); zoomTo(camera().zoom * (event.key === "-" ? .8 : 1.25));
       } else if (event.shiftKey && (event.code === "Digit1" || event.key === "1")) {
@@ -198,8 +186,10 @@ window.InspectCanvas = (() => {
 
   return {
     refresh, zoomTo, reveal, panning, cancel: resetGesture,
+    gesturing: () => !!drag || space,
+    toolChanged: apply,
     enter(enabled) {
-      resetGesture(); hand = false;
+      resetGesture();
       if (enabled) {
         const rect = $("#app .page-content")?.getBoundingClientRect();
         scroll = { x: window.scrollX, y: window.scrollY, page: state.page };
@@ -217,6 +207,7 @@ window.InspectCanvas = (() => {
 /* Component document adapter for the shared editor workspace. */
 window.InspectWorkspace = window.EditorWorkspace.create({
   schema: "component",
+  navigationEnabled: () => state.inspectMode,
   enabled: () => {
     if (!state.inspectMode || ["brand", "configuration"].includes(state.page)) return false;
     const names = (Array.isArray(state.tokens.pages) ? state.tokens.pages : []).find((page) => page.id === state.page)?.components;
@@ -253,7 +244,7 @@ window.InspectWorkspace = window.EditorWorkspace.create({
   beforeGesture: commitComponentPropertyEdit,
   dragPath: () => state.dragPath,
   setDragPath: (path) => { state.dragPath = path; },
-  moving: () => !!state.freeformDrag || window.InspectCanvas.panning(),
+  moving: () => !!state.freeformDrag || window.InspectCanvas.gesturing(),
   cancelMove: cancelFreeformDrag,
   clearTreeDrop: clearDropClasses,
   suppressClick: () => { state.suppressInspectClickUntil = Date.now() + 500; },
@@ -263,4 +254,5 @@ window.InspectWorkspace = window.EditorWorkspace.create({
     input?.focus(); input?.select();
   },
   refresh: () => window.InspectCanvas.refresh(),
+  toolChanged: () => window.InspectCanvas.toolChanged(),
 });

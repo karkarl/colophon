@@ -360,7 +360,10 @@ current page's ordered previews, not the full registry; selecting a layer reveal
 it on the canvas without changing pages. Retain tree drag/reparent, selection
 feedback, duplicate/delete, and undo/redo. There is no JSON panel or expanded
 component definition. Select layers in Layers or directly on the artboards;
-Parent selects their container.
+Parent selects their container. Selecting an artboard element reveals its
+matching row in Layers, scrolling only that list as far as necessary. Keep the
+current page, canvas pan/zoom, and keyboard focus unchanged. Property edits and
+ordinary rerenders must not pull the Layers list away from where it was scrolled.
 Component backplates become square artboards on the host's neutral canvas,
 with a host border and `sm` shadow. The current page's layout width is retained
 when entering Inspect, independent of the camera zoom.
@@ -369,12 +372,23 @@ and foundation content retain an authored `paper` backplate so their text remain
 legible when the preview theme differs from the host.
 
 Scroll pans; Ctrl/Cmd+scroll or trackpad pinch zooms at the pointer. Space+drag,
-middle-button drag, or Hand pans without moving layers. Provide visible Hand,
-zoom out/in, percentage, and Fit controls using Button/SubtlePicker styling,
-spacing `1` gaps, spacing `2` padding, `sm` control radii, `md` group radius and
-shadow. Inset the group by spacing `5` at the viewport's top right. Use neutral
-host colors and ink focus rings. Zoom spans 10-400%; Fit includes the page and
-leaves room for both toolbars. These are transient camera values, never document
+middle-button drag, or Hand pans without moving layers. Put zoom out/in,
+percentage, and Fit in the top bar immediately to the left of Inspect, keeping
+them together when the bar wraps. Reuse Button/SubtlePicker styling, caption
+text, spacing `1` gaps, spacing `2` horizontal padding, and `sm` control radii.
+Do not put a floating surface, outer border, or shadow around this group.
+Move and Hand share the first icon tool in the bottom toolbar. Its adjacent
+chevron opens a Move/Hand menu, reusing the Shape tools menu's structure,
+tokens, keyboard navigation, and focus return. Show the chosen tool's icon
+instead of a text label on the toolbar; retain names, tooltips, shortcuts,
+and checked menu states. H selects Hand and V returns to Move. Hand cannot
+create or resize layers; changing zoom keeps Hand selected. Keep the full
+toolbar visible on every page; foundation-only pages disable unavailable
+creation tools instead of hiding them. Render Move, Shape, and Components menus
+as siblings of the scrollable toolbar strip so their options are not clipped.
+Focus moving between menu options must not dismiss the menu before a click completes.
+Use neutral host colors and ink focus rings. Zoom spans 10-400%; Fit includes
+the page and leaves room for the bottom toolbar. These are transient camera values, never document
 geometry or undo entries. Escape cancels a pan; blur releases Space. With canvas
 focus, arrows pan, +/- zoom, Shift+1 fits, and Shift+0 restores 100%.
 Keep overlays and drawing, movement, and resizing aligned at every camera

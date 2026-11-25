@@ -327,6 +327,7 @@ function selectDesignPath(file, path, label) {
   state.selection = { file, path, label, value };
   renderInspector();
   applyInspectHighlight();
+  revealSelectedComponentLayer();
   postDesignSelection();
 }
 
@@ -716,6 +717,18 @@ function renderComponentLayers() {
   if (!slot.childNodes.length) slot.append(el("div", { class: "properties-empty" }, "No component layers on this page."));
   slot.scrollTop = scrollTop;
   slot.scrollLeft = scrollLeft;
+}
+
+function revealSelectedComponentLayer() {
+  if (!state.inspectMode || state.selection?.file !== "components.jsonc") return;
+  const list = $("#component-layer-tree");
+  const row = [...list.querySelectorAll("[data-component-layer-path]")]
+    .find((row) => row.dataset.componentLayerPath === pathKey(state.selection.path));
+  if (!row) return;
+  const bounds = list.getBoundingClientRect();
+  const selected = row.getBoundingClientRect();
+  if (selected.top < bounds.top) list.scrollTop += selected.top - bounds.top;
+  else if (selected.bottom > bounds.bottom) list.scrollTop += selected.bottom - bounds.bottom;
 }
 
 function renderInspector() {

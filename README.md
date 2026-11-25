@@ -260,6 +260,8 @@ Open the **Design System** canvas to see the system rendered live:
   Layers on the left with collapsible Pages navigation, pannable artboards in
   the center, and Properties on the right. Layers follows the current page's
   ordered previews; selecting a layer reveals it without changing pages.
+  Selecting an element on an artboard scrolls its matching Layers row into view
+  without moving the canvas or stealing focus.
   The JSON panel and preview definitions are absent.
   Select layers in the left panel or directly on the artboards, then edit direction,
   gap, padding, margin, alignment, justification, wrapping, growth, grid columns, and
@@ -299,7 +301,10 @@ Open the **Design System** canvas to see the system rendered live:
   positions, **not** shared typography, spacing, radius, or effect tokens.
   **Zoom** (10-400%) only changes the camera, never authored geometry. Scroll to pan;
   pinch or Ctrl/Cmd+scroll to zoom at the pointer. Pan with Space+drag, the middle
-  mouse button, or **Hand (H)**. **Fit** shows the whole page. With canvas focus,
+  mouse button, or **Hand (H)** from the **Move** tool's dropdown. The bottom
+  toolbar shows the selected Move/Hand icon. Zoom percentage and **Fit** sit
+  immediately left of **Inspect** in the top bar, not over the canvas.
+  **Fit** shows the whole page. With canvas focus,
   arrows pan, +/- zoom, Shift+1 fits, and Shift+0 returns to 100%.
   Layers stays on the left; narrow views stack Properties below it in the same
   rail. **Parent** (or Shift+Enter)

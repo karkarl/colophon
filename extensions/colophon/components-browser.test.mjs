@@ -113,6 +113,55 @@ async function inspectorInputBehavior(browser, profile, url, prototype) {
       for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode });
       await new Promise((resolve) => setTimeout(resolve, 120));
     };
+    if (!prototype) {
+      const menuIsClickable = (selector) => evaluate(`(() => {
+        const menu = document.querySelector(${JSON.stringify(selector)});
+        const rect = menu.getBoundingClientRect();
+        return !menu.hidden && rect.width > 0 && rect.height > 0 &&
+          [...menu.querySelectorAll("button")].every(button => {
+            const bounds = button.getBoundingClientRect();
+            return bounds.width > 0 && bounds.height > 0 &&
+              button.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2));
+          });
+      })()`);
+      for (const page of ["brand", "components"]) {
+        await evaluate(`selectPage(${JSON.stringify(page)})`);
+        await click("#move-menu-btn");
+        assert.equal(await menuIsClickable("#move-tools-menu"), true,
+          `Move/Hand options are actually visible and pointer-accessible on ${page}`);
+        await click('[data-move="hand"]');
+        assert.equal(await evaluate("InspectWorkspace.tool()"), "hand", `a real click selects Hand on ${page}`);
+        await click("#move-menu-btn");
+        await click('[data-move="move"]');
+        assert.equal(await evaluate("InspectWorkspace.tool()"), "move", "a real click restores Move");
+        assert.equal(await evaluate(`(() => [...document.querySelectorAll("#creation-toolbar [data-toolbar-control]")].every(button => {
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        }))()`), true, `the full toolbar remains visible on ${page}`);
+      }
+      await click("#shape-menu-btn");
+      assert.equal(await menuIsClickable("#shape-tools-menu"), true, "all Shape options are pointer-accessible");
+      await click('[data-shape="ellipse"]');
+      assert.equal(await evaluate("InspectWorkspace.tool()"), "ellipse", "a real click selects Ellipse");
+      await key("Escape", "Escape", 27);
+      const beforeInsert = await evaluate(`(() => {
+        const index = state.componentsDoc.components.findIndex(component => component.name === "ExampleScreen");
+        selectDesignPath("components.jsonc", ["components", index, "root"], "ExampleScreen");
+        return JSON.stringify(state.componentsDoc);
+      })()`);
+      await click("#component-menu-btn");
+      assert.equal(await evaluate(`(() => {
+        const button = document.querySelector("#component-search-results button");
+        const rect = button.getBoundingClientRect();
+        return !document.querySelector("#component-tools-menu").hidden &&
+          button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      })()`), true, "Add components still reveals pointer-accessible results");
+      await click('#component-search-results [data-insert-kind="component:Button"]');
+      assert.equal(await evaluate("selectedComponentNode()?.component"), "Button", "a real click applies the component option before closing");
+      await click("#layers-undo-btn");
+      assert.equal(await evaluate("JSON.stringify(state.componentsDoc)"), beforeInsert, "the component menu insertion has one undoable edit");
+      await evaluate(`document.querySelector('[data-ds-node-id="subtle-picker"]').click()`);
+    }
     await click(`${slot} summary[aria-label="Text color"]`);
     await click(`${slot} .color-property-picker[open] button[title="paper: #f7f4ee"]`);
     assert.equal(await evaluate(`${chosen}.appearance.color`), "paper", "real pointer applies color instead of prematurely closing the menu");
@@ -155,6 +204,40 @@ async function inspectorInputBehavior(browser, profile, url, prototype) {
       assert.equal(colors[0], colors[1], "Prototype inspector keeps toolbar text color");
       assert.equal(colors[2], colors[3], "Prototype inspector keeps toolbar surface");
     } else {
+      for (const id of ["example-screen-submit", "toggle-switch"]) {
+        const beforeSelection = await evaluate(`(() => {
+          const target = document.querySelector('[data-ds-node-id="${id}"]');
+          InspectCanvas.reveal(target);
+          const list = document.querySelector("#component-layer-tree");
+          list.scrollTop = ${id === "toggle-switch" ? "list.scrollHeight" : "0"};
+          return { scroll: list.scrollTop, page: state.page,
+            camera: document.querySelector("#inspect-viewport .page-content").style.transform };
+        })()`);
+        await click(`[data-ds-node-id="${id}"]`);
+        const revealed = await evaluate(`(() => {
+          const list = document.querySelector("#component-layer-tree");
+          const row = [...list.querySelectorAll("[data-component-layer-path]")]
+            .find(row => row.dataset.componentLayerPath === JSON.stringify(state.selection.path));
+          const selected = row.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+          return { visible: selected.top >= bounds.top - 1 && selected.bottom <= bounds.bottom + 1,
+            selected: row.querySelector("button").getAttribute("aria-pressed"),
+            focusStolen: list.contains(document.activeElement), scroll: list.scrollTop,
+            page: state.page, camera: document.querySelector("#inspect-viewport .page-content").style.transform };
+        })()`);
+        assert.equal(revealed.visible, true, `selecting ${id} reveals its matching Layers row`);
+        assert.equal(revealed.selected, "true", "the revealed row retains its selection indicator");
+        assert.notEqual(revealed.scroll, beforeSelection.scroll, "Layers scrolls toward the selection in either direction");
+        assert.equal(revealed.camera, beforeSelection.camera, "revealing a layer does not move the canvas");
+        assert.equal(revealed.page, beforeSelection.page, "revealing a layer does not change the page");
+        assert.equal(revealed.focusStolen, false, "canvas selection does not steal focus for Layers");
+      }
+      assert.equal(await evaluate(`(() => {
+        const list = document.querySelector("#component-layer-tree");
+        list.scrollTop = list.scrollHeight;
+        const before = list.scrollTop;
+        renderInspector();
+        return Math.abs(list.scrollTop - before) < 1;
+      })()`), true, "ordinary inspector rerenders preserve manual layer scrolling");
       const before = await evaluate(`(async () => {
         await selectPage("components");
         InspectCanvas.zoomTo(.5);

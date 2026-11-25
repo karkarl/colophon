@@ -132,6 +132,14 @@ async function inspectCanvasNavigationBehavior() {
     check(state.page === "brand" && q("#brand-name") && !q(".preview"), "Brand never jumps to the component gallery");
     check(!q("#component-layers").hidden && q("#component-layer-tree") && !q("#inspect-json"),
       "Layers remains available while JSON is absent");
+    check(!q("#creation-toolbar-position").hidden && q('[data-tool="frame"]').disabled &&
+      q('[data-tool="frame"]').getBoundingClientRect().width > 0,
+      "foundation pages keep the full toolbar with unavailable creation tools disabled, not hidden");
+    q("#move-menu-btn").click();
+    q('[data-move="hand"]').click();
+    check(InspectWorkspace.tool() === "hand" && InspectCanvas.panning(), "Hand also works on Brand");
+    q("#canvas-fit-btn").click();
+    check(InspectWorkspace.tool() === "hand", "Fit preserves Hand on foundation pages");
     await setInspectMode(false);
     state.tokens.pages = [
       { id: "components", components: ["Badge"] },
@@ -141,6 +149,15 @@ async function inspectCanvasNavigationBehavior() {
     await selectPage("canvas-test");
     const width = q(".page-content").getBoundingClientRect().width;
     await setInspectMode(true);
+    const navigation = q("#canvas-navigation"), inspect = q("#inspect-btn");
+    check(navigation.closest(".topbar") && navigation.nextElementSibling === inspect,
+      "zoom and Fit sit immediately before Inspect in the top bar");
+    const navigationBounds = navigation.getBoundingClientRect(), inspectBounds = inspect.getBoundingClientRect();
+    check(navigationBounds.right <= inspectBounds.left && Math.abs(navigationBounds.top + navigationBounds.height / 2 - inspectBounds.top - inspectBounds.height / 2) < 1,
+      "zoom and Fit remain on the same row to the left of Inspect at every viewport size");
+    check(navigationBounds.bottom <= q("#inspect-viewport").getBoundingClientRect().top,
+      "navigation controls do not float over the artboards");
+    check(!q("#canvas-pan-btn"), "the floating text Hand button is removed");
     check(state.page === "canvas-test" && q('[data-foundation-section="colors"]'), "custom page and foundations stay visible");
     check([...document.querySelectorAll(".preview .cname")].map((node) => node.textContent).join("|") === "InspectFixture|Button", "page order and filtering are unchanged");
     check([...document.querySelectorAll(".component-layer-name")].map((node) => node.textContent).join("|") === "InspectFixture|Button",
@@ -212,9 +229,19 @@ async function inspectCanvasNavigationBehavior() {
     pan();
     port().dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true }));
     check(!window.InspectCanvas.panning(), "Space releases the hand");
-    q("#canvas-pan-btn").click();
+    q("#move-menu-btn").click();
+    q('[data-move="hand"]').click();
+    check(q("#move-tool-btn").querySelector("svg") && !q("#move-tool-btn").textContent.trim() &&
+      q("#move-tool-btn").getAttribute("aria-label") === "Hand", "Hand is an accessible icon in Move's slot");
+    q("#canvas-zoom-in").click();
+    check(InspectWorkspace.tool() === "hand", "zoom keeps Hand selected");
+    q("#inspect-zoom").value = "1";
+    q("#inspect-zoom").dispatchEvent(new Event("change"));
+    check(InspectWorkspace.tool() === "hand", "percentage changes also keep Hand selected");
+    key("Enter");
+    check(state.componentPast.length === history && !InspectWorkspace.wantsCreate(), "Hand never inserts a layer on Enter");
     pan(true);
-    check(q("#canvas-pan-btn").getAttribute("aria-pressed") === "false", "Escape exits Hand");
+    check(q("#move-tool-btn").getAttribute("aria-label") === "Move" && !InspectCanvas.panning(), "Escape restores Move");
     pan(false, 1);
     key(" ", { code: "Space" });
     window.dispatchEvent(new Event("blur"));
@@ -488,7 +515,7 @@ export async function inspectWorkspaceBehavior() {
     choose(frameId);
     check(!query("#inspect-selection-box").hidden, `selection available in ${theme}`);
     check(getComputedStyle(query("#inspect-selection-box")).borderTopColor !== "rgba(0, 0, 0, 0)", `visible geometry cue in ${theme}`);
-    check(getComputedStyle(query(".preview .head")).color === getComputedStyle(query("#canvas-pan-btn")).color,
+    check(getComputedStyle(query(".preview .head")).color === getComputedStyle(query("#canvas-fit-btn")).color,
       `artboard labels keep host ink on the neutral canvas in ${theme}`);
   }
   const repeatedTitle = [...document.querySelectorAll('[data-ds-node-id="card-title"]')].at(-1);
