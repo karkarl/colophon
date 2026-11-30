@@ -49,6 +49,8 @@ function specToDom(spec, inSvg = false, context = null, scope = null) {
     if (spec.source.nodeId) node.dataset.dsNodeId = spec.source.nodeId;
     else delete node.dataset.dsNodeId;
   }
+  if (spec.definitionSource?.path) node.dataset.dsDefinitionPath = JSON.stringify(spec.definitionSource.path);
+  else delete node.dataset.dsDefinitionPath;
   const childScope = !svg ? window.DSInteractions.attach(node, spec, context, scope) : scope;
   for (const kid of spec.children || []) {
     const dom = specToDom(kid, svg, context, childScope);

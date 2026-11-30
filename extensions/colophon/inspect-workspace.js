@@ -2,6 +2,7 @@
 window.InspectCanvas = (() => {
   const views = new Map();
   let space = false, drag = null, scroll = null, initial = null;
+  let keyboardFocus = false;
   const viewport = () => $("#inspect-viewport");
   const content = () => $("#inspect-viewport .page-content");
   const camera = () => views.get(state.page);
@@ -35,7 +36,7 @@ window.InspectCanvas = (() => {
   function zoomTo(value, point) {
     if (!active() || !Number.isFinite(value)) return;
     endPan(true);
-    window.InspectWorkspace?.cancel({ preserveNavigation: true });
+    window.InspectWorkspace?.cancel({ preserveTool: true });
     cancelFreeformDrag();
     const view = camera(), rect = viewport().getBoundingClientRect();
     const anchor = point || { x: rect.width / 2, y: rect.height / 2 };
@@ -50,14 +51,24 @@ window.InspectCanvas = (() => {
   function fit() {
     if (!active()) return;
     endPan(true);
-    window.InspectWorkspace?.cancel({ preserveNavigation: true });
+    window.InspectWorkspace?.cancel({ preserveTool: true });
     cancelFreeformDrag();
     const rect = viewport().getBoundingClientRect(), view = camera(), gap = gutter();
     const tools = $("#creation-toolbar").getBoundingClientRect().height + gap * 2;
-    view.zoom = Math.max(.1, Math.min(1, (rect.width - gap * 2) / content().scrollWidth,
-      (rect.height - gap - tools) / content().scrollHeight));
-    view.x = (rect.width - view.width * view.zoom) / 2;
-    view.y = gap;
+    const page = content(), origin = page.getBoundingClientRect();
+    const bounds = { left: 0, top: 0, right: Math.max(page.offsetWidth, page.scrollWidth), bottom: Math.max(page.offsetHeight, page.scrollHeight) };
+    for (const element of page.querySelectorAll("[data-ds-node-path]")) {
+      if (!element.getClientRects().length) continue;
+      const box = element.getBoundingClientRect();
+      bounds.left = Math.min(bounds.left, (box.left - origin.left) / view.zoom);
+      bounds.top = Math.min(bounds.top, (box.top - origin.top) / view.zoom);
+      bounds.right = Math.max(bounds.right, (box.right - origin.left) / view.zoom);
+      bounds.bottom = Math.max(bounds.bottom, (box.bottom - origin.top) / view.zoom);
+    }
+    const width = Math.max(1, bounds.right - bounds.left), height = Math.max(1, bounds.bottom - bounds.top);
+    view.zoom = Math.max(.1, Math.min(1, (rect.width - gap * 2) / width, (rect.height - gap - tools) / height));
+    view.x = (rect.width - width * view.zoom) / 2 - bounds.left * view.zoom;
+    view.y = gap - bounds.top * view.zoom;
     apply();
     window.InspectWorkspace?.announce(`Page fitted at ${Math.round(view.zoom * 100)} percent.`);
   }
@@ -94,15 +105,19 @@ window.InspectCanvas = (() => {
     apply();
   }
 
-  function reveal(element) {
+  function reveal(element, { keyboard = false } = {}) {
     if (!active() || !content().contains(element)) return;
     const rect = element.getBoundingClientRect(), port = viewport().getBoundingClientRect();
     const gap = gutter(), view = camera();
     const top = port.top + gap;
     const bottom = $("#creation-toolbar-position").hidden ? port.bottom - gap
       : $("#creation-toolbar").getBoundingClientRect().top - gap;
-    if (rect.left < port.left + gap || rect.right > port.right - gap) view.x += port.left + gap - rect.left;
-    if (rect.top < top || rect.bottom > bottom) view.y += top - rect.top;
+    const offset = (start, end, min, max) => {
+      if (end - start > max - min) return !keyboard || end <= min || start >= max ? min - start : 0;
+      return start < min ? min - start : end > max ? max - end : 0;
+    };
+    view.x += offset(rect.left, rect.right, port.left + gap, port.right - gap);
+    view.y += offset(rect.top, rect.bottom, top, bottom);
     apply();
   }
 
@@ -111,6 +126,7 @@ window.InspectCanvas = (() => {
     $("#canvas-zoom-out").addEventListener("click", () => zoomTo(camera().zoom / 1.25));
     $("#canvas-fit-btn").addEventListener("click", fit);
     window.addEventListener("pointerdown", (event) => {
+      keyboardFocus = false;
       if (!active() || !event.target.closest?.("#inspect-viewport, #inspect-overlays")) return;
       const background = event.target === viewport();
       if (event.button !== 1 && !(event.button === 0 && (hand() || space || background))) return;
@@ -149,6 +165,7 @@ window.InspectCanvas = (() => {
       }
     }, { passive: false });
     document.addEventListener("keydown", (event) => {
+      if (event.key === "Tab") keyboardFocus = true;
       if (!active() || editable(event.target)) return;
       if (event.key === "Escape" && (drag || hand() || space)) {
         event.preventDefault(); event.stopImmediatePropagation();
@@ -177,7 +194,7 @@ window.InspectCanvas = (() => {
       }
     }, true);
     document.addEventListener("keyup", (event) => { if (event.code === "Space") { space = false; apply(); } });
-    document.addEventListener("focusin", (event) => { if (active()) reveal(event.target); });
+    document.addEventListener("focusin", (event) => { if (active() && keyboardFocus) reveal(event.target, { keyboard: true }); });
     window.addEventListener("blur", resetGesture);
     document.addEventListener("visibilitychange", () => { if (document.hidden) resetGesture(); });
     window.addEventListener("resize", apply);
@@ -216,6 +233,9 @@ window.InspectWorkspace = window.EditorWorkspace.create({
   doc: () => state.componentsDoc,
   tokens: () => state.tokens,
   selection: () => selectedComponentNode() ? state.selection.path : null,
+  locate: (path) => findRenderedComponent(path, state.selection?.instanceKey),
+  selectParent: selectComponentParent,
+  matchesDefinition: (element, path) => element.dataset?.dsDefinitionPath === pathKey(path),
   select: (path) => selectDesignPath("components.jsonc", path, componentLayerLabel(valueAtPath(state.componentsDoc, path)).detail),
   value: valueAtPath,
   nodeSelector: "[data-ds-node-path]",

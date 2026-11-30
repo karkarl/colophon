@@ -323,6 +323,96 @@ async function inspectCanvasNavigationBehavior() {
   }
 }
 
+async function reviewedInspectRegressions() {
+  const q = (selector) => document.querySelector(selector);
+  const check = (condition, message) => { if (!condition) throw new Error(`Review regression: ${message}`); };
+  const saved = { page: state.page, pages: state.tokens.pages, doc: state.componentsDoc, past: state.componentPast, future: state.componentFuture, dirty: state.componentsDirty };
+  try {
+    state.componentsDoc = structuredClone(saved.doc);
+    state.design.componentsDoc = state.componentsDoc;
+    state.componentPast = []; state.componentFuture = [];
+    state.tokens.pages = [{ id: "components", components: ["ExampleScreen"] }];
+    await selectPage("components");
+    await setInspectMode(true);
+    await render();
+    const titles = () => [...document.querySelectorAll('#inspect-viewport [data-ds-node-id="card-title"]')];
+    const chooseSecond = () => { state.suppressInspectClickUntil = 0; titles()[1].click(); };
+    setComponentLayersExpanded(false);
+    chooseSecond();
+    const secondKey = state.selection.instanceKey;
+    check(!q("#inspect-layers-content").hidden, "nested canvas selection expands Layers");
+    const matchingRows = () => [...document.querySelectorAll("[data-component-layer-path]")]
+      .filter(row => row.dataset.componentLayerPath === JSON.stringify(state.selection.path));
+    check(matchingRows().length === 2 && matchingRows().filter(row => row.classList.contains("is-selected")).length === 1,
+      "both referenced titles have rows, but only the clicked instance is selected");
+    check(matchingRows()[1].dataset.componentInstanceKey === secondKey, "second Card title reveals its own row");
+    matchingRows()[0].querySelector("button").click();
+    check(state.selection.instanceKey !== secondKey, "choosing the first row selects the first instance");
+    check(Math.abs(q("#inspect-selection-box").getBoundingClientRect().left - titles()[0].getBoundingClientRect().left) < 1,
+      "Layers selection outlines the corresponding rendered instance");
+    chooseSecond();
+    const beforeEdit = JSON.stringify(state.componentsDoc);
+    await commitComponentMutation(() => { (selectedComponentNode().appearance ||= {}).color = "accent"; });
+    check(state.selection.instanceKey === secondKey && matchingRows()[1].classList.contains("is-selected"),
+      "definition property edits retain the selected instance after rerender");
+    check(titles().every(title => title.style.color === "var(--color-accent)"),
+      "nested child edits keep the existing shared-definition semantics");
+    await restoreComponentHistory("undo");
+    check(JSON.stringify(state.componentsDoc) === beforeEdit && state.selection.instanceKey === secondKey,
+      "undo restores the definition without losing instance context");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", shiftKey: true, bubbles: true, cancelable: true}));
+    check(selectedComponentNode()?.id === "example-screen-reviews", "Parent selects the visible Card reference rather than an absent definition root");
+
+    state.componentsDoc.components.push(
+      {name: "ReviewAlias", root: {id: "review-alias-root", component: "Card"}},
+      {name: "ReviewInstances", root: {id: "review-instances-root", el: "div", children: [
+        {id: "review-instance-a", component: "ReviewAlias"}, {id: "review-instance-b", component: "ReviewAlias"},
+      ]}},
+      {name: "ReviewWide", root: {id: "review-wide-root", el: "div", layout: {mode: "freeform", width: 2000, height: 100}, children: [
+        {id: "review-negative", el: "div", position: {mode: "absolute", x: -350, y: -400}, layout: {width: 60, height: 60}},
+      ]}},
+    );
+    state.tokens.pages[0].components = ["ReviewInstances"];
+    state.selection = null; await render();
+    chooseSecond();
+    check(matchingRows().length === 2 && matchingRows()[1].classList.contains("is-selected"), "nested aliases retain separate instance identities");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", shiftKey: true, bubbles: true, cancelable: true}));
+    check(selectedComponentNode()?.id === "review-instance-b", "Parent crosses an alias to the correct visible reference");
+
+    state.tokens.pages[0].components = ["ReviewWide"];
+    state.selection = null; await render();
+    const beforeViewChanges = JSON.stringify(state.componentsDoc);
+    for (const zoom of [.5, 1, 2]) {
+      InspectCanvas.zoomTo(zoom);
+      q("#canvas-fit-btn").click();
+      const viewport = q("#inspect-viewport").getBoundingClientRect(), toolbar = q("#creation-toolbar").getBoundingClientRect();
+      for (const id of ["review-wide-root", "review-negative"]) {
+        const rect = q(`[data-ds-node-id="${id}"]`).getBoundingClientRect();
+        check(rect.left >= viewport.left && rect.right <= viewport.right && rect.top >= viewport.top && rect.bottom <= toolbar.top,
+          `Fit contains wide and negative-positioned geometry from ${zoom}x`);
+      }
+    }
+    for (const kind of ["frame", "rectangle", "text"]) {
+      InspectWorkspace.setTool(kind);
+      q("#inspect-viewport").dispatchEvent(new WheelEvent("wheel", {bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100}));
+      check(InspectWorkspace.tool() === kind, "wheel zoom preserves the armed creation tool");
+      q("#canvas-fit-btn").click();
+      check(InspectWorkspace.tool() === kind, "Fit preserves the armed creation tool");
+    }
+    q('[data-tool="frame"]').focus();
+    await selectPage("brand");
+    const tabStops = [...document.querySelectorAll("#creation-toolbar [data-toolbar-control]")].filter(button => !button.disabled && button.tabIndex === 0);
+    check(tabStops.length === 1 && tabStops[0] === q("#move-tool-btn"), "foundation pages retain one enabled toolbar Tab stop");
+    check(JSON.stringify(state.componentsDoc) === beforeViewChanges, "camera and toolbar fixes do not change geometry");
+  } finally {
+    state.tokens.pages = saved.pages; state.componentsDoc = saved.doc; state.design.componentsDoc = saved.doc;
+    state.componentPast = saved.past; state.componentFuture = saved.future; state.componentsDirty = saved.dirty;
+    state.selection = null;
+    await setInspectMode(false);
+    await selectPage(saved.page); await render();
+  }
+}
+
 export async function inspectWorkspaceBehavior() {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const wait = async (predicate, message) => {
@@ -336,6 +426,7 @@ export async function inspectWorkspaceBehavior() {
   const ds = (id) => query(`[data-ds-node-id="${id}"]`);
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   await wait(() => query(".page-nav-link"), "design did not load");
+  await reviewedInspectRegressions();
   await inspectCanvasNavigationBehavior();
   await selectPage("components");
   await setInspectMode(true);

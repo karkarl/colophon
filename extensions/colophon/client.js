@@ -180,7 +180,7 @@ function selectedComponentNode() {
 
 function selectedComponentDescriptor() {
   const node = selectedComponentNode();
-  return node ? { componentIndex: state.selection.path[1], id: node.id || null, path: state.selection.path.slice() } : null;
+  return node ? { componentIndex: state.selection.path[1], id: node.id || null, path: state.selection.path.slice(), instanceKey: state.selection.instanceKey } : null;
 }
 
 function restoreComponentSelection(descriptor) {
@@ -202,6 +202,7 @@ function restoreComponentSelection(descriptor) {
     path,
     label: componentLayerLabel(node).detail,
     value: node,
+    instanceKey: descriptor.instanceKey,
   };
 }
 
@@ -259,6 +260,7 @@ async function applyComponentMutation(mutator, { selectPath = null } = {}) {
         path: nextPath.slice(),
         label: componentLayerLabel(node).detail,
         value: node,
+        instanceKey: beforeSelection?.instanceKey,
       };
     } else if (beforeSelection && valueAtPath(state.componentsDoc, beforeSelection.path)) {
       const node = valueAtPath(state.componentsDoc, beforeSelection.path);
@@ -267,6 +269,7 @@ async function applyComponentMutation(mutator, { selectPath = null } = {}) {
         path: beforeSelection.path.slice(),
         label: componentLayerLabel(node).detail,
         value: node,
+        instanceKey: beforeSelection.instanceKey,
       };
     } else {
       restoreComponentSelection(beforeSelection);
@@ -318,13 +321,14 @@ function selectDesignElement(target) {
   const file = target.dataset.designFile;
   const path = JSON.parse(target.dataset.designPath || "[]");
   if (file === "components.jsonc" && path.length === 2) path.push("root");
-  selectDesignPath(file, path, target.dataset.designLabel || path.at(-1));
+  const element = file === "components.jsonc" ? target.querySelector("[data-ds-node-path]") : null;
+  selectDesignPath(file, path, target.dataset.designLabel || path.at(-1), element ? componentInstanceKey(element) : null);
 }
 
-function selectDesignPath(file, path, label) {
+function selectDesignPath(file, path, label, instanceKey = null) {
   const value = valueAtPath(selectionRoot(file), path);
   if (value === undefined) return;
-  state.selection = { file, path, label, value };
+  state.selection = { file, path, label, value, instanceKey };
   renderInspector();
   applyInspectHighlight();
   revealSelectedComponentLayer();
@@ -627,29 +631,32 @@ function clearDropClasses() {
   }
 }
 
-function renderComponentLayerNode(node, path, depth, root = false) {
+function renderComponentLayerNode(node, path, depth, root = false, element = null, parentKey = null, parentPath = null) {
   const label = componentLayerLabel(node);
-  const selected = state.selection?.file === "components.jsonc" && pathKey(path) === pathKey(state.selection.path);
+  const instanceKey = element ? componentInstanceKey(element) : pathKey([parentKey, path]);
+  const selected = state.selection?.file === "components.jsonc" && pathKey(path) === pathKey(state.selection.path)
+    && state.selection.instanceKey === instanceKey;
   const row = el("div", {
     class: `component-layer-row${selected ? " is-selected" : ""}`,
     draggable: !root && node && typeof node === "object" ? "true" : "false",
     style: `--layer-depth:${depth}`,
     "data-component-layer-path": pathKey(path),
+    "data-component-instance-key": instanceKey,
+    "data-component-parent-key": parentKey,
+    "data-component-parent-path": parentPath ? pathKey(parentPath) : null,
   });
   row.append(el("button", { type: "button", title: label.detail, "aria-pressed": String(selected) },
     el("span", { class: "layer-icon" }, label.icon),
     label.detail,
     node?.id ? el("span", { class: "layer-id" }, ` · ${node.el || node.component || ""}`) : ""));
   row.querySelector("button").addEventListener("click", () => {
-    const element = [...document.querySelectorAll("#inspect-viewport [data-ds-node-path]")]
-      .find((element) => element.dataset.dsNodePath === pathKey(path));
     if (element) {
       window.InspectWorkspace?.rememberSelection(element);
       window.InspectCanvas?.reveal(element);
     }
-    selectDesignPath("components.jsonc", path, label.detail);
+    selectDesignPath("components.jsonc", path, label.detail, instanceKey);
     [...document.querySelectorAll("[data-component-layer-path]")]
-      .find((row) => row.dataset.componentLayerPath === pathKey(path))?.querySelector("button")?.focus({ preventScroll: true });
+      .find((row) => row.dataset.componentInstanceKey === instanceKey)?.querySelector("button")?.focus({ preventScroll: true });
   });
   if (!root && node && typeof node === "object") {
     row.addEventListener("dragstart", (event) => {
@@ -674,7 +681,7 @@ function renderComponentLayerNode(node, path, depth, root = false) {
       event.stopPropagation();
       row.dataset.dropPlacement = placement;
       row.classList.add(`is-drop-${placement}`);
-      window.InspectWorkspace?.showTreeDrop(path, placement);
+      window.InspectWorkspace?.showTreeDrop(path, placement, element);
       event.dataTransfer.dropEffect = "move";
     });
     row.addEventListener("drop", (event) => {
@@ -688,13 +695,26 @@ function renderComponentLayerNode(node, path, depth, root = false) {
       commitComponentMutation(() => window.DSComp.moveComponentNode(state.componentsDoc, source, path, placement));
     });
   }
-  row.addEventListener("pointerenter", () => window.InspectWorkspace?.hoverPath(path));
+  row.addEventListener("pointerenter", () => window.InspectWorkspace?.hoverPath(path, element));
   row.addEventListener("pointerleave", () => window.InspectWorkspace?.hoverPath(null));
   const fragment = document.createDocumentFragment();
   fragment.append(row);
-  if (node && typeof node === "object") {
+  if (element) {
+    const definitionPath = element.dataset.dsDefinitionPath ? JSON.parse(element.dataset.dsDefinitionPath) : path;
+    const children = valueAtPath(state.componentsDoc, definitionPath)?.children;
+    for (const [index, child] of [...element.childNodes].entries()) {
+      const childPath = child.nodeType === Node.ELEMENT_NODE ? renderedNodePath(child)
+        : child.nodeType === Node.TEXT_NODE && Array.isArray(children) && typeof children[index] === "string"
+          ? [...definitionPath, "children", index] : null;
+      if (!childPath) continue;
+      const childNode = valueAtPath(state.componentsDoc, childPath);
+      if (childNode === undefined) continue;
+      fragment.append(renderComponentLayerNode(childNode, childPath, depth + 1, false,
+        child.nodeType === Node.ELEMENT_NODE ? child : null, instanceKey, path));
+    }
+  } else if (node && typeof node === "object") {
     for (const [index, child] of (Array.isArray(node.children) ? node.children : []).entries()) {
-      fragment.append(renderComponentLayerNode(child, [...path, "children", index], depth + 1));
+      fragment.append(renderComponentLayerNode(child, [...path, "children", index], depth + 1, false, null, instanceKey, path));
     }
   }
   return fragment;
@@ -722,7 +742,7 @@ function renderComponentLayers() {
     if (!component?.root) continue;
     const group = el("section", { class: "component-layer-group" },
       el("div", { class: "component-layer-name" }, component.name));
-    group.append(renderComponentLayerNode(component.root, [...path, "root"], 0, true));
+    group.append(renderComponentLayerNode(component.root, [...path, "root"], 0, true, preview.querySelector("[data-ds-node-path]")));
     slot.append(group);
   }
   if (!slot.childNodes.length) slot.append(el("div", { class: "properties-empty" }, "No component layers on this page."));
@@ -734,7 +754,7 @@ function revealSelectedComponentLayer() {
   if (!state.inspectMode || state.selection?.file !== "components.jsonc") return;
   const list = $("#component-layer-tree");
   const row = [...list.querySelectorAll("[data-component-layer-path]")]
-    .find((row) => row.dataset.componentLayerPath === pathKey(state.selection.path));
+    .find((row) => row.dataset.componentInstanceKey === state.selection.instanceKey);
   if (!row) return;
   if ($("#inspect-layers-content").hidden) setComponentLayersExpanded(true);
   const bounds = list.getBoundingClientRect();
@@ -745,6 +765,13 @@ function revealSelectedComponentLayer() {
 
 function renderInspector() {
   const selection = state.selection;
+  if (selection?.file === "components.jsonc") {
+    const element = findRenderedComponent(selection.path, selection.instanceKey);
+    if (element) {
+      selection.instanceKey = componentInstanceKey(element);
+      window.InspectWorkspace?.rememberSelection(element);
+    }
+  }
   const valid = !!selection;
   $("#inspect-title").textContent = valid ? selection.label : "No selection";
   $("#inspect-attach-btn").disabled = !valid;
@@ -762,7 +789,8 @@ function applyInspectHighlight() {
   for (const node of document.querySelectorAll("[data-design-inspect], [data-ds-node-path]")) {
     const file = node.dataset.designFile || (node.dataset.dsNodePath ? "components.jsonc" : "");
     const path = node.dataset.designPath || node.dataset.dsNodePath;
-    const selected = state.selection && file === state.selection.file && path === JSON.stringify(state.selection.path);
+    const selected = state.selection && file === state.selection.file && path === JSON.stringify(state.selection.path)
+      && (!node.dataset.dsNodePath || componentInstanceKey(node) === state.selection.instanceKey);
     node.classList.toggle("is-inspected", !!selected);
     if (node.dataset.dsNodePath) {
       const nodePath = renderedNodePath(node);
@@ -781,6 +809,39 @@ function renderedNodePath(element) {
     return Array.isArray(path) ? path : null;
   } catch {
     return null;
+  }
+}
+
+function componentInstanceKey(element) {
+  const preview = element.closest(".preview");
+  const parts = [];
+  for (let node = element; node && node !== preview; node = node.parentElement) {
+    if (node.dataset.dsNodePath) parts.unshift([node.dataset.dsComponent, node.dataset.dsNodeId || node.dataset.dsNodePath]);
+  }
+  return pathKey([preview?.dataset.designPath, ...parts]);
+}
+
+function findRenderedComponent(path, instanceKey = null) {
+  const candidates = [...document.querySelectorAll("#inspect-viewport [data-ds-node-path]")]
+    .filter((element) => element.dataset.dsNodePath === pathKey(path));
+  if (!instanceKey) return candidates[0];
+  const previous = JSON.parse(instanceKey);
+  // Keep the same reference branch when an edit changes the leaf's ID or path.
+  const score = (element) => {
+    const key = JSON.parse(componentInstanceKey(element));
+    let length = 0;
+    while (length < previous.length && length < key.length && pathKey(previous[length]) === pathKey(key[length])) length++;
+    return length;
+  };
+  return candidates.sort((a, b) => score(b) - score(a))[0];
+}
+
+function selectComponentParent() {
+  const row = [...document.querySelectorAll("[data-component-instance-key]")]
+    .find((row) => row.dataset.componentInstanceKey === state.selection?.instanceKey);
+  if (row?.dataset.componentParentPath) {
+    const path = JSON.parse(row.dataset.componentParentPath);
+    selectDesignPath("components.jsonc", path, componentLayerLabel(valueAtPath(state.componentsDoc, path)).detail, row.dataset.componentParentKey);
   }
 }
 
@@ -846,7 +907,7 @@ function moveFreeformDrag(event) {
   if (!drag.active) {
     if (Math.hypot(deltaX, deltaY) < 4) return;
     drag.active = true;
-    selectDesignPath("components.jsonc", drag.path, componentLayerLabel(drag.node).detail);
+    selectDesignPath("components.jsonc", drag.path, componentLayerLabel(drag.node).detail, componentInstanceKey(drag.element));
     drag.element.classList.add("is-freeform-dragging");
     document.body.classList.add("freeform-drag-active");
     drag.element.setPointerCapture?.(event.pointerId);
@@ -2248,7 +2309,7 @@ window.addEventListener("DOMContentLoaded", () => {
       const path = renderedNodePath(renderedNode);
       if (!path) return;
       window.InspectWorkspace?.rememberSelection(renderedNode);
-      selectDesignPath("components.jsonc", path, `Layer: ${renderedNode.dataset.dsNodeId || renderedNode.localName}`);
+      selectDesignPath("components.jsonc", path, `Layer: ${renderedNode.dataset.dsNodeId || renderedNode.localName}`, componentInstanceKey(renderedNode));
       return;
     }
     const target = event.target.closest("[data-design-inspect]");

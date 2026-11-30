@@ -114,6 +114,32 @@ async function inspectorInputBehavior(browser, profile, url, prototype) {
       await new Promise((resolve) => setTimeout(resolve, 120));
     };
     if (!prototype) {
+      const edgeClick = await evaluate(`(() => {
+        const input = document.querySelector('[data-ds-node-id="field-input"]');
+        const viewport = document.querySelector("#inspect-viewport"), bounds = viewport.getBoundingClientRect();
+        viewport.dispatchEvent(new WheelEvent("wheel", {bubbles: true, cancelable: true,
+          deltaY: input.getBoundingClientRect().top - (bounds.bottom - 8)}));
+        const rect = input.getBoundingClientRect();
+        const x = Math.min(bounds.right - 10, rect.left + 10), y = bounds.bottom - 4;
+        return { x, y, hit: document.elementFromPoint(x, y)?.dataset.dsNodeId,
+          camera: document.querySelector("#inspect-viewport .page-content").style.transform,
+          path: JSON.parse(input.dataset.dsNodePath), doc: JSON.stringify(state.componentsDoc) };
+      })()`);
+      assert.equal(edgeClick.hit, "field-input", "the pointer hits the visible edge of the clipped input");
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await cdp("Input.dispatchMouseEvent", {type, x: edgeClick.x, y: edgeClick.y, button: "left", clickCount: 1});
+      }
+      assert.equal(await evaluate(`document.querySelector("#inspect-viewport .page-content").style.transform`),
+        edgeClick.camera, "pointer focus must not move the camera before click release");
+      assert.deepEqual(await evaluate("state.selection.path"), edgeClick.path, "the partially visible input is selected, not its parent");
+      assert.equal(await evaluate("JSON.stringify(state.componentsDoc)"), edgeClick.doc, "edge selection does not mutate the document");
+      await key("Tab", "Tab", 9);
+      assert.equal(await evaluate(`(() => {
+        const focused = document.activeElement;
+        const bounds = document.querySelector("#inspect-viewport").getBoundingClientRect();
+        const rect = focused.getBoundingClientRect();
+        return focused.matches("[data-ds-node-path]") && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      })()`), true, "keyboard focus still reveals an offscreen component control");
       for (const selector of ["#inspect-pages > summary", "#layers-toggle-btn"]) {
         for (const state of ["expanded", "collapsed"]) {
           await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 690, y: 5 });
@@ -307,6 +333,11 @@ async function inspectorInputBehavior(browser, profile, url, prototype) {
         InspectCanvas.zoomTo(.5);
         const node = document.querySelector('[data-ds-node-id="example-screen-deploys"]');
         InspectCanvas.reveal(node);
+        const viewport = document.querySelector("#inspect-viewport"), port = viewport.getBoundingClientRect();
+        const initial = node.getBoundingClientRect();
+        viewport.dispatchEvent(new WheelEvent("wheel", {bubbles: true, cancelable: true,
+          deltaX: initial.left + initial.width / 2 - port.left - port.width / 2,
+          deltaY: initial.top + initial.height / 2 - port.top - port.height / 3}));
         state.suppressInspectClickUntil = 0;
         node.click();
         const rect = node.getBoundingClientRect();

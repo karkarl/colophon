@@ -262,6 +262,9 @@ Open the **Design System** canvas to see the system rendered live:
   ordered previews; selecting a layer reveals it without changing pages.
   Selecting an element on an artboard scrolls its matching Layers row into view
   without moving the canvas or stealing focus.
+  Referenced children appear under each visible instance. Their properties still
+  edit the shared definition, while selection and parent navigation follow the
+  chosen instance, including nested aliases.
   The JSON panel and preview definitions are absent.
   Select layers in the left panel or directly on the artboards, then edit direction,
   gap, padding, margin, alignment, justification, wrapping, growth, grid columns, and
@@ -308,7 +311,10 @@ Open the **Design System** canvas to see the system rendered live:
   dropdown caret as zoom, aligned to the right of its heading.
   Pages, Layers, and the selected-component heading share bold text and a divider.
   Layers can collapse; selecting a component reopens it to reveal the selection.
-  **Fit** shows the whole page. With canvas focus,
+  **Fit** includes fixed-width overflow and negatively positioned layers.
+  Zoom and Fit preserve the armed creation tool. Pointer selection keeps the
+  camera still; keyboard focus reveals offscreen controls with minimal panning.
+  With canvas focus,
   arrows pan, +/- zoom, Shift+1 fits, and Shift+0 returns to 100%.
   Layers stays on the left; narrow views stack Properties below it in the same
   rail. **Shift+Enter**

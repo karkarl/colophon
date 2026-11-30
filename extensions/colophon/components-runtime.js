@@ -147,7 +147,10 @@
 
   function mergeNodeStyle(spec, node, source) {
     if (!spec || typeof spec === "string") return spec;
-    return globalThis.ShapeGeometry.applyToSpec({ ...spec, style: { ...(spec.style || {}), ...nodeStyle(node) }, ...interactionSpec(node, spec), source }, node);
+    return globalThis.ShapeGeometry.applyToSpec({
+      ...spec, definitionSource: spec.definitionSource || spec.source,
+      style: { ...(spec.style || {}), ...nodeStyle(node) }, ...interactionSpec(node, spec), source,
+    }, node);
   }
 
   function interactionSpec(node, base = {}) {
@@ -234,6 +237,8 @@
       if (spec.source.nodeId) node.dataset.dsNodeId = spec.source.nodeId;
       else delete node.dataset.dsNodeId;
     }
+    if (spec.definitionSource?.path) node.dataset.dsDefinitionPath = JSON.stringify(spec.definitionSource.path);
+    else delete node.dataset.dsDefinitionPath;
     const childScope = !svg ? window.DSInteractions.attach(node, spec, context, scope) : scope;
     for (const child of spec.children || []) {
       const childNode = specToDom(child, svg, context, childScope);

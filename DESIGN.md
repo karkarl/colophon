@@ -357,7 +357,13 @@ Colophon Inspect keeps a Layers rail of four spacing-8 units on the left,
 with Pages navigation in a collapsible section above the layer list. Properties
 stays on the right in a five-spacing-8-unit rail. The Layers list follows the
 current page's ordered previews, not the full registry; selecting a layer reveals
-it on the canvas without changing pages. Retain tree drag/reparent, selection
+it on the canvas without changing pages. Show referenced component descendants
+under each visible instance, retaining their shared definition paths and a
+separate instance identity for selection and geometry feedback. Edits still
+update the shared definition; selecting, hovering, and returning to a layer
+must identify the clicked occurrence, including through component aliases.
+Parent navigation follows the visible instance hierarchy.
+Retain tree drag/reparent, selection
 feedback, duplicate/delete, and undo/redo. There is no JSON panel or expanded
 component definition. Pages, Layers, and the selected-component heading share
 bold `caption`-size text in the body font, `small` line height, spacing `3`
@@ -373,6 +379,9 @@ Selecting an artboard element reveals its
 matching row in Layers, scrolling only that list as far as necessary. Keep the
 current page, canvas pan/zoom, and keyboard focus unchanged. Property edits and
 ordinary rerenders must not pull the Layers list away from where it was scrolled.
+Pointer-origin focus must not move the camera before selection completes.
+Keyboard Tab focus may reveal a control using only the smallest required pan;
+an oversized control already intersecting the viewport should not jump.
 Component backplates become square artboards on the host's neutral canvas,
 with a host border and `sm` shadow. The current page's layout width is retained
 when entering Inspect, independent of the camera zoom.
@@ -404,7 +413,12 @@ creation tools instead of hiding them. Render Move, Shape, and Components menus
 as siblings of the scrollable toolbar strip so their options are not clipped.
 Focus moving between menu options must not dismiss the menu before a click completes.
 Use neutral host colors and ink focus rings. Zoom spans 10-400%; Fit includes
-the page and leaves room for the bottom toolbar. These are transient camera values, never document
+the actual content bounds, including fixed-width overflow and negative-positioned
+layers, and leaves room for the bottom toolbar. Use those same bounds for both
+scaling and centering. Zoom and Fit cancel active geometry gestures without
+changing the armed tool. Keep an enabled toolbar Tab stop when changing pages
+disables the previously focused creation control.
+These are transient camera values, never document
 geometry or undo entries. Escape cancels a pan; blur releases Space. With canvas
 focus, arrows pan, +/- zoom, Shift+1 fits, and Shift+0 restores 100%.
 Keep overlays and drawing, movement, and resizing aligned at every camera

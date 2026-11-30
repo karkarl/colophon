@@ -32,6 +32,8 @@ window.EditorWorkspace = { create(adapter) {
   };
   const locate = (path) => {
     const candidates = elementsFor(path);
+    const resolved = adapter.locate?.(path);
+    if (candidates.includes(resolved)) return resolved;
     if (candidates.includes(selectedElement)) return selectedElement;
     return candidates.find((node) => {
       const rect = node.getBoundingClientRect();
@@ -163,8 +165,8 @@ window.EditorWorkspace = { create(adapter) {
     if (box) box.hidden = true;
   }
 
-  function hoverPath(path) {
-    hovered = path ? locate(path) : null;
+  function hoverPath(path, element = null) {
+    hovered = path ? element || locate(path) : null;
     refreshBounds();
   }
 
@@ -188,9 +190,9 @@ window.EditorWorkspace = { create(adapter) {
     announce(label);
   }
 
-  function showTreeDrop(path, placement) {
+  function showTreeDrop(path, placement, element = null) {
     const parent = adapter.value(adapter.doc(), path.slice(0, -2));
-    showDrop({ path, placement, element: locate(path), axis: adapter.layout(parent) === "horizontal" ? "x" : "y" });
+    showDrop({ path, placement, element: element || locate(path), axis: adapter.layout(parent) === "horizontal" ? "x" : "y" });
   }
 
   function positionAtDrop(doc, path, destination) {
@@ -215,7 +217,8 @@ window.EditorWorkspace = { create(adapter) {
     const placement = inside ? "inside" : ratio < .5 ? "before" : "after";
     const { parentPath, parent: destinationParent } = adapter.destination(adapter.doc(), path, placement, kind ? null : adapter.dragPath());
     let parentElement = element;
-    while (parentElement && pathKey(adapter.nodePath(parentElement)) !== pathKey(parentPath)) parentElement = parentElement.parentElement;
+    while (parentElement && pathKey(adapter.nodePath(parentElement)) !== pathKey(parentPath)
+      && !adapter.matchesDefinition?.(parentElement, parentPath)) parentElement = parentElement.parentElement;
     if (!parentElement) throw new Error("The destination parent is not visible here.");
     const destination = { path, placement, element, axis, parentElement };
     if (adapter.layout(destinationParent) === "freeform") destination.point = documentPoint(event, parentElement);
@@ -272,8 +275,12 @@ window.EditorWorkspace = { create(adapter) {
         option.setAttribute("aria-checked", String(option.dataset.move === kind));
       }
       const navigationOnly = adapter.navigationEnabled?.() && !adapter.enabled();
-      for (const control of $("#creation-toolbar").querySelectorAll("[data-toolbar-control]")) {
+      const controls = [...$("#creation-toolbar").querySelectorAll("[data-toolbar-control]")];
+      for (const control of controls) {
         control.disabled = !!navigationOnly && !control.closest(".move-tool-group");
+      }
+      if (!controls.some((control) => !control.disabled && control.tabIndex === 0)) {
+        for (const control of controls) control.tabIndex = control === moveButton ? 0 : -1;
       }
     }
     for (const button of $("#creation-toolbar").querySelectorAll("[data-tool]")) {
@@ -453,7 +460,7 @@ window.EditorWorkspace = { create(adapter) {
     refreshBounds();
   }
 
-  function cancel({ preserveNavigation = false } = {}) {
+  function cancel({ preserveTool = false } = {}) {
     preparing = null;
     finishDrawing(true);
     finishResize(true);
@@ -461,7 +468,7 @@ window.EditorWorkspace = { create(adapter) {
     adapter.setDragPath(null);
     hovered = null;
     clearDrop();
-    if (!preserveNavigation || activeTool !== "hand") activeTool = "move";
+    if (!preserveTool) activeTool = "move";
     closeShapeMenu();
     closeMoveMenu();
     closeComponentMenu();
@@ -482,6 +489,7 @@ window.EditorWorkspace = { create(adapter) {
   }
 
   function selectParent() {
+    if (adapter.selectParent) { adapter.selectParent(); return; }
     if (adapter.selection()?.at(-2) !== "children") return;
     adapter.select(adapter.selection().slice(0, -2));
   }
