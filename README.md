@@ -185,8 +185,8 @@ and the reserved `brand` ID, which cannot be a preview destination,
 and warns about names absent from the registry. Missing names also appear as a
 warning on the page. Unselected definitions remain available to custom pages,
 nested component references, flyouts, Inspect, and editing.
-While inspecting, Components temporarily renders every definition for visual
-selection and resizing. Leaving Inspect restores the configured previews.
+Inspect preserves the exact current page and its ordered previews, including
+foundation-only and empty pages. It never substitutes the full registry.
 
 Token saves and reloads preserve the selection in the active document format.
 Standalone prototype exports (including the artifact used by Publish) preserve
@@ -251,14 +251,22 @@ Open the **Design System** canvas to see the system rendered live:
 - **Foundation page templates** — optionally add ordered `sections` IDs (`colors`, `typography`, `spacing`, `radii`, `shadows`, `principles`) to custom `pages` in the same metadata. For example, `{ id: "color", name: "Color", components: [], sections: ["colors"] }` creates a foundation-only Color page. Sections have one home and retain live token editing/Inspect; sections without a custom home remain on Brand. No placement controls are added to the page content. Token saves preserve this metadata in both formats.
 - **Live component previews** — `components.jsonc` is rendered by a small pure JSON→DOM interpreter (no framework runtime, works offline) using the system's own tokens, so you see real UI, not just code. Format v3 keeps every object layer relational with a stable `id`, supports semantic Auto Layout, and adds explicit parent-relative freeform positioning.
 - **Pages sidebar** — Brand, Components, custom pages, and Configuration use the host's generic editor theme: soft gray selected/hover backplates, a small ink selection pill, and ink focus rings, independent of sample or authored preview colors. Configuration stays last and holds design authority, default port targets, implementation ownership, sync process, and per-area overrides. It is not a component placement destination; selecting it leaves organization mode. The page list scrolls independently and keeps the active page visible after navigation and updates; narrow windows use a compact index above the content.
-- **Inline editing** — brand and authority text is read-only until you hover or focus its edit icon and activate it. Touch devices always show the icons. Inspect mode hides these icons; select the text and use Properties or JSON instead. Leaving the field returns to read-only text; Enter (Ctrl/Cmd+Enter for multiline text) or Escape also finishes editing without discarding changes. Change a color/font/brand text and **Save to repo** writes the active DESIGN.md or legacy design.json. File edits stream back into the canvas via SSE.
+- **Inline editing** — brand and authority text is read-only until you hover or focus its edit icon and activate it. Touch devices always show the icons. Inspect mode hides these icons; leave Inspect to edit this text. Leaving the field returns to read-only text; Enter (Ctrl/Cmd+Enter for multiline text) or Escape also finishes editing without discarding changes. Change a color/font/brand text and **Save to repo** writes the active DESIGN.md or legacy design.json. File edits stream back into the canvas via SSE.
 - **Exact inspection** — toggle **Inspect** to select brand, color, typography, spacing,
   radius, shadow, principle, component, or individual rendered component layer by its
-  exact JSON Pointer path. Edit the object inline, save it to `design.json` /
-  `components.jsonc`, or attach it to chat.
+  exact JSON Pointer path. Attach the selection to chat without showing raw JSON
+  in the inspector. Use Properties for components or page controls for tokens.
 - **Visual component editing** — Inspect opens a synchronized three-pane workspace:
-  component layers on the left, the live canvas in the center, and Properties / JSON
-  on the right. Select layers from the tree or rendered preview, then edit direction,
+  Layers on the left with collapsible Pages navigation, pannable artboards in
+  the center, and Properties on the right. Layers follows the current page's
+  ordered previews; selecting a layer reveals it without changing pages.
+  Selecting an element on an artboard scrolls its matching Layers row into view
+  without moving the canvas or stealing focus.
+  Referenced children appear under each visible instance. Their properties still
+  edit the shared definition, while selection and parent navigation follow the
+  chosen instance, including nested aliases.
+  The JSON panel and preview definitions are absent.
+  Select layers in the left panel or directly on the artboards, then edit direction,
   gap, padding, margin, alignment, justification, wrapping, growth, grid columns, and
   fill/hug sizing through token-backed controls. Spacing combo boxes step through the
   design-system scale by default; **Snapped** switches them to free pixel values when
@@ -267,9 +275,9 @@ Open the **Design System** canvas to see the system rendered live:
   full token palette, an explicit **None / transparent** choice, and a native
   spectrum control for a custom override.
   Appearance controls inherit from the parent/class by default and write sparse
-  overrides for typography, colors, radius, shadow, and text alignment. Drag layers
-  before, after, or inside another element;
-  duplicate/delete layers; and undo/redo before saving. In Inspect mode, drag an
+  overrides for typography, colors, radius, shadow, and text alignment.
+  Drag layers in the left panel to reorder or reparent them, duplicate/delete
+  layers, and undo/redo before saving. In Inspect mode, drag an
   absolutely positioned child directly on a freeform preview to update its
   parent-relative X/Y coordinates live; one undo step is recorded when it is dropped.
 - **Direct manipulation in Inspect** — the floating bottom toolbar contains
@@ -283,9 +291,8 @@ Open the **Design System** canvas to see the system rendered live:
   snaps a line/arrow to 45-degree increments. Arrows point toward release.
   **Enter** inserts into the selected container (or after a selected leaf).
   Creation returns to Move; Text focuses its content field. **Escape** cancels.
-  Component references remain in the sidebar's **Components** picker: click to
-  insert or drag onto a preview. Drag existing layers from the tree: blue
-  destination bounds mean **inside**, while a line means **before/after**.
+  The **Add components** search also supports dragging references onto a preview:
+  blue destination bounds mean **inside**, while a line means **before/after**.
   Invalid containers, recursive references, cycles, and cross-component moves
   are rejected before a valid destination is shown. Moving into a flow layout
   removes obsolete absolute positioning.
@@ -295,8 +302,22 @@ Open the **Design System** canvas to see the system rendered live:
   block the gesture. Text and resize remain separate undo steps.
   **Scale geometry** accepts 0.1-10x and changes fixed dimensions and descendant
   positions, **not** shared typography, spacing, radius, or effect tokens.
-  **Zoom** (50-200%) only changes the preview. **Properties on left** swaps the
-  sidebars; narrow views stack them in one rail. **Parent** (or Shift+Enter)
+  **Zoom** (10-400%) only changes the camera, never authored geometry. Scroll to pan;
+  pinch or Ctrl/Cmd+scroll to zoom at the pointer. Pan with Space+drag, the middle
+  mouse button, or **Hand (H)** from the **Move** tool's dropdown. The bottom
+  toolbar shows the selected Move/Hand icon. Zoom percentage and **Fit** sit
+  immediately left of **Inspect** in the top bar, not over the canvas.
+  Bordered **Undo** and **Redo** buttons sit before zoom. Pages uses the same
+  dropdown caret as zoom, aligned to the right of its heading.
+  Pages, Layers, and the selected-component heading share bold text and a divider.
+  Layers can collapse; selecting a component reopens it to reveal the selection.
+  **Fit** includes fixed-width overflow and negatively positioned layers.
+  Zoom and Fit preserve the armed creation tool. Pointer selection keeps the
+  camera still; keyboard focus reveals offscreen controls with minimal panning.
+  With canvas focus,
+  arrows pan, +/- zoom, Shift+1 fits, and Shift+0 returns to 100%.
+  Layers stays on the left; narrow views stack Properties below it in the same
+  rail. **Shift+Enter**
   navigates up the layer tree. Escape cancels a drag or resize, and completed
   gestures remain draft edits until **Save to repo**.
 
@@ -546,7 +567,7 @@ Control eligibility is checked after resolving component defaults and authored
 reference props, including interpolated input types and `contenteditable` values.
 Overrides that resolve to unsupported controls are rejected.
 No global Windows styling or raw-CSS escape hatch is introduced; ordinary Field
-and Button patterns are unchanged. Edit these optional fields in the JSON inspector.
+and Button patterns are unchanged. Edit these optional fields in components.jsonc.
 
 If a repo has no `.agents/design/` yet, the canvas shows a bundled **starter** system plus a 3-way **onboarding** panel (below).
 
@@ -711,8 +732,8 @@ extensions/colophon/              the canvas extension:
 - Component and prototype previews render with a pure in-canvas JSON→DOM interpreter, so
   they work fully offline — no CDN, no React/Babel.
 - Design-system inspection supports token editing plus visual Auto Layout controls,
-  drag/reparent, duplicate/delete, undo/redo, and exact JSON fallback for
-  `components.jsonc` layers. Fixed dimensions and parent-relative absolute
+  direct movement, duplicate/delete, and undo/redo for
+  `components.jsonc` layers; advanced fields can be edited in the file. Fixed dimensions and parent-relative absolute
   positioning are supported; min/max dimensions, responsive variants, and
   multi-selection are not yet part of the component schema.
 - Prototype layers support structured properties and JSON editing, local live

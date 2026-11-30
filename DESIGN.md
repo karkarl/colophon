@@ -347,13 +347,86 @@ New pages start empty in edit mode, avoiding automatic duplicates. Deleting a
 page leaves components Unassigned if they have no other home. The built-in page
 retains its fixed title and has no delete action.
 The `brand` page ID is reserved, not a configurable preview destination; report
-collisions without changing their content. In Inspect, Components renders the
-full registry so every layer has visual editing geometry. Leaving Inspect
-restores the configured preview selection without changing placement.
+collisions without changing their content. Inspect keeps the current page, its
+ordered preview selection, foundation sections, and empty states. It never
+navigates to Components or substitutes the full registry.
 
 ### Inspect workspace
 
-Both Colophon and Prototype Inspect use a Layers rail of four spacing-8 units and a Properties
+Colophon Inspect keeps a Layers rail of four spacing-8 units on the left,
+with Pages navigation in a collapsible section above the layer list. Properties
+stays on the right in a five-spacing-8-unit rail. The Layers list follows the
+current page's ordered previews, not the full registry; selecting a layer reveals
+it on the canvas without changing pages. Show referenced component descendants
+under each visible instance, retaining their shared definition paths and a
+separate instance identity for selection and geometry feedback. Edits still
+update the shared definition; selecting, hovering, and returning to a layer
+must identify the clicked occurrence, including through component aliases.
+Parent navigation follows the visible instance hierarchy.
+Retain tree drag/reparent, selection
+feedback, duplicate/delete, and undo/redo. There is no JSON panel or expanded
+component definition. Pages, Layers, and the selected-component heading share
+bold `caption`-size text in the body font, `small` line height, spacing `3`
+insets, and a host-border bottom divider. Pages and Layers both have a
+right-aligned caret to collapse their contents. Preserve the Layers scroll
+position while collapsed; selecting a canvas layer expands Layers to reveal it.
+Both headers use the sidebar's neutral `--page-nav-hover` backplate on hover,
+expanded or collapsed, keeping ink text, carets, and dividers unchanged.
+Keep the selected-component title and Send to chat together above Properties;
+omit the Parent button and its empty control row. Shift+Enter still selects
+the container. Select layers in Layers or directly on the artboards.
+Selecting an artboard element reveals its
+matching row in Layers, scrolling only that list as far as necessary. Keep the
+current page, canvas pan/zoom, and keyboard focus unchanged. Property edits and
+ordinary rerenders must not pull the Layers list away from where it was scrolled.
+Pointer-origin focus must not move the camera before selection completes.
+Keyboard Tab focus may reveal a control using only the smallest required pan;
+an oversized control already intersecting the viewport should not jump.
+Component backplates become square artboards on the host's neutral canvas,
+with a host border and `sm` shadow. The current page's layout width is retained
+when entering Inspect, independent of the camera zoom.
+Page and artboard labels use host ink on the neutral canvas. Brand, Configuration,
+and foundation content retain an authored `paper` backplate so their text remains
+legible when the preview theme differs from the host.
+
+Scroll pans; Ctrl/Cmd+scroll or trackpad pinch zooms at the pointer. Space+drag,
+middle-button drag, or Hand pans without moving layers. Put zoom out/in,
+percentage, and Fit in the top bar immediately to the left of Inspect, keeping
+them together when the bar wraps. Reuse Button/SubtlePicker styling, caption
+text, spacing `1` gaps, spacing `2` horizontal padding, and `sm` control radii.
+Undo and Redo precede the zoom controls, using the same bordered Button treatment
+and height, not the borderless Layers-header actions. Retain their tooltips,
+accessible names, and disabled history states.
+Do not put a floating surface, outer border, or shadow around this group.
+Zoom, Move, Shape, Export, Pages, and Layers reuse the shared property-picker chevron.
+Hide Zoom's native select arrow and Pages' native disclosure marker instead of
+displaying two indicators. Place Pages' caret at the far right: down when open,
+right when collapsed. Keep native select and details keyboard behavior.
+Move and Hand share the first icon tool in the bottom toolbar. Its adjacent
+chevron opens a Move/Hand menu, reusing the Shape tools menu's structure,
+tokens, keyboard navigation, and focus return. Show the chosen tool's icon
+instead of a text label on the toolbar; retain names, tooltips, shortcuts,
+and checked menu states. H selects Hand and V returns to Move. Hand cannot
+create or resize layers; changing zoom keeps Hand selected. Keep the full
+toolbar visible on every page; foundation-only pages disable unavailable
+creation tools instead of hiding them. Render Move, Shape, and Components menus
+as siblings of the scrollable toolbar strip so their options are not clipped.
+Focus moving between menu options must not dismiss the menu before a click completes.
+Use neutral host colors and ink focus rings. Zoom spans 10-400%; Fit includes
+the actual content bounds, including fixed-width overflow and negative-positioned
+layers, and leaves room for the bottom toolbar. Use those same bounds for both
+scaling and centering. Zoom and Fit cancel active geometry gestures without
+changing the armed tool. Keep an enabled toolbar Tab stop when changing pages
+disables the previously focused creation control.
+These are transient camera values, never document
+geometry or undo entries. Escape cancels a pan; blur releases Space. With canvas
+focus, arrows pan, +/- zoom, Shift+1 fits, and Shift+0 restores 100%.
+Keep overlays and drawing, movement, and resizing aligned at every camera
+position. Page changes clear stale selections. At narrow widths, keep Pages and
+Layers in the upper half-height rail on the left, with Properties below them;
+cap the rail at 40% of the viewport.
+
+Prototype Inspect retains a Layers rail of four spacing-8 units and a Properties
 rail of five spacing-8 units. Below their combined width plus five spacing-8
 units of canvas, stack the rails into one column. Editor controls reuse the
 small/caption type styles, spacing 1-4, and radius sm/md. Pointer hit areas use
@@ -414,8 +487,8 @@ directions. Shift constrains frames and area shapes to a square/circle; for line
 and arrows it snaps the direction to 45-degree increments. Enter inserts
 into the selected container without a pointer; Escape cancels. Completion
 returns to Move, and Text focuses the literal-text property. Retain flow layout
-when drawing into a flow container. Keep component instances in the Layers
-rail's Components picker; do not duplicate primitive tools there. Add components
+when drawing into a flow container. Prototype keeps component instances in the Layers
+rail's Components picker; Colophon uses the toolbar instead. Do not duplicate primitive tools there. Add components
 in the toolbar opens a searchable dropdown of the same live component names,
 not a second library. It uses the SubtlePicker/Field patterns, spacing `2`,
 radius `md`, shadow `md`, and a four-spacing-8-unit width bounded by the viewport.

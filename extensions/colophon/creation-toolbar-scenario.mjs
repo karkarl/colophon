@@ -57,9 +57,34 @@ export async function creationToolbarBehavior({ schema, choose, node, doc, histo
   const beforeTools = JSON.stringify(doc()), beforeHistory = history();
   q('[data-tool="move"]').focus();
   key("ArrowRight", document.activeElement);
+  if (schema === "component") {
+    check(document.activeElement === q("#move-menu-btn"), "Move menu participates in toolbar keyboard navigation");
+    key("ArrowRight", document.activeElement);
+  }
   check(document.activeElement.dataset.tool === "frame", "roving toolbar focus");
   key("End", document.activeElement);
   check(document.activeElement.id === "component-menu-btn", "End moves to Add components");
+  if (schema === "component") {
+    q("#move-menu-btn").click();
+    check(document.activeElement.dataset.move === "move", "Move menu focuses its selected option");
+    key("ArrowDown", document.activeElement);
+    check(document.activeElement.dataset.move === "hand", "arrow keys reach Hand");
+    document.activeElement.click();
+    check(q("#move-tools-menu").hidden && document.activeElement === q("#move-tool-btn") &&
+      q("#move-tool-btn").dataset.tool === "hand" && q("#move-tool-btn").getAttribute("aria-pressed") === "true",
+      "Hand selection closes the menu, updates the icon tool, and restores focus");
+    key("v");
+    check(q("#move-tool-btn").dataset.tool === "move" && !window.InspectCanvas.panning(), "V restores the Move icon and behavior");
+    key("ArrowUp", q("#move-menu-btn"));
+    check(document.activeElement.dataset.move === "hand", "Up opens the menu at its last option");
+    key("Escape", document.activeElement);
+    check(q("#move-tools-menu").hidden && document.activeElement === q("#move-menu-btn") &&
+      q("#move-tool-btn").dataset.tool === "move", "Escape closes the menu without switching tools");
+    q("#move-menu-btn").click();
+    q("#shape-menu-btn").click();
+    check(q("#move-tools-menu").hidden, "opening Shape tools dismisses Move tools");
+    q("#shape-menu-btn").click();
+  }
   q("#shape-menu-btn").click();
   check(q("#shape-menu-btn").getAttribute("aria-expanded") === "true", "shape menu opens");
   key("ArrowDown", document.activeElement);
@@ -92,9 +117,10 @@ export async function creationToolbarBehavior({ schema, choose, node, doc, histo
 
   q("#component-menu-btn").click();
   check(document.activeElement === q("#component-search"), "component menu focuses search");
-  const libraryNames = [...q("#insert-items").querySelectorAll("button")].map((button) => button.textContent);
+  const libraryNames = schema === "component" ? window.DSComp.componentNames(doc())
+    : [...q("#insert-items").querySelectorAll("button")].map((button) => button.textContent);
   check(q("#component-search-results").children.length === libraryNames.length, "dropdown reads the same live library");
-  const pickerHeader = getComputedStyle(q("#insert-palette summary"));
+  const pickerHeader = getComputedStyle(q("#insert-palette summary") || q("#component-tools-menu"));
   for (const element of [q("#component-search"), ...q("#component-search-results").children]) {
     const style = getComputedStyle(element);
     check(style.fontSize === pickerHeader.fontSize && style.lineHeight === pickerHeader.lineHeight, "flyout typography matches the Components header");
@@ -133,7 +159,8 @@ export async function creationToolbarBehavior({ schema, choose, node, doc, histo
       choose(flow ? flowId : boardId);
       q(zoomSelector).value = String(zoom);
       q(zoomSelector).dispatchEvent(new Event("change"));
-      byId(flow ? flowId : boardId).scrollIntoView({ block: "center" });
+      if (schema === "component") window.InspectCanvas.reveal(byId(flow ? flowId : boardId));
+      else byId(flow ? flowId : boardId).scrollIntoView({ block: "center" });
       await tick();
       activate(kind);
       check(q(`[data-tool="${kind}"]`).getAttribute("aria-pressed") === "true", `${kind} activated before ${cancel || "create"}`);

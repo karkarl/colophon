@@ -325,6 +325,14 @@ test("component references preserve exact source paths and apply instance layout
     path: ["components", 1, "root", "children", 0],
     nodeId: "base-instance",
   });
+  assert.deepEqual(instance.definitionSource, {
+    component: "Base", path: ["components", 0, "root"], nodeId: "base-root",
+  });
+  doc.components.push({name: "Alias", root: {id: "alias-root", component: "Wrapper"}});
+  const aliased = expandInstance(doc, "Alias");
+  assert.deepEqual(aliased.source.path, ["components", 2, "root"]);
+  assert.deepEqual(aliased.definitionSource.path, ["components", 1, "root"]);
+  assert.deepEqual(aliased.children[0].definitionSource.path, ["components", 0, "root"]);
   assert.equal(instance.style.display, "flex");
   assert.equal(instance.style["flex-grow"], "1");
   assert.equal(instance.style["margin-top"], "var(--space-3)");

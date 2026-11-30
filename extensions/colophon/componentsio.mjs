@@ -758,6 +758,7 @@ function mergeNodeStyle(spec, node, source) {
   if (!spec || typeof spec === "string") return spec;
   return globalThis.ShapeGeometry.applyToSpec({
     ...spec,
+    definitionSource: spec.definitionSource || spec.source,
     style: { ...(spec.style || {}), ...nodeStyle(node) },
     ...interactionSpec(node, spec),
     source,

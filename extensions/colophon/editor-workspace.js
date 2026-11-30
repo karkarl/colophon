@@ -14,6 +14,7 @@ window.EditorWorkspace = { create(adapter) {
   };
   let zoom = 1, paletteKey = "", paletteDrag = null, resizing = null, hovered = null, selectedElement = null;
   let activeTool = "move", shapeTool = "rectangle", drawing = null, preparing = null;
+  const creating = () => activeTool !== "move" && activeTool !== "hand";
   let frame = 0;
   const elementsFor = (path) => [...adapter.preview().querySelectorAll(adapter.nodeSelector)]
     .filter((node) => pathKey(adapter.nodePath(node)) === pathKey(path));
@@ -31,6 +32,8 @@ window.EditorWorkspace = { create(adapter) {
   };
   const locate = (path) => {
     const candidates = elementsFor(path);
+    const resolved = adapter.locate?.(path);
+    if (candidates.includes(resolved)) return resolved;
     if (candidates.includes(selectedElement)) return selectedElement;
     return candidates.find((node) => {
       const rect = node.getBoundingClientRect();
@@ -68,9 +71,9 @@ window.EditorWorkspace = { create(adapter) {
     hover.hidden = !hovered?.isConnected || !!resizing || !!drawing || overlay.hidden;
     if (!hover.hidden) placeBox(hover, hovered.getBoundingClientRect());
     const tools = $("#creation-toolbar-position");
-    tools.hidden = overlay.hidden;
+    tools.hidden = overlay.hidden && !adapter.navigationEnabled?.();
     if (!tools.hidden) {
-      const viewport = overlay.getBoundingClientRect();
+      const viewport = adapter.viewport ? adapter.viewport().getBoundingClientRect() : overlay.getBoundingClientRect();
       Object.assign(tools.style, { left: `${viewport.left}px`, width: `${viewport.width}px`, bottom: `${Math.max(0, innerHeight - viewport.bottom)}px` });
     }
   }
@@ -114,10 +117,11 @@ window.EditorWorkspace = { create(adapter) {
   }
 
   function renderComponentItems(items, names) {
+    if (!items) return;
     items.replaceChildren();
     for (const [kind, label] of names.map((name) => [`component:${name}`, name])) {
       const button = el("button", {
-        type: "button", draggable: String(items.id === "insert-items"), "data-insert-kind": kind, title: `Insert ${label}`,
+        type: "button", draggable: String(items.id === "insert-items" || adapter.schema === "component"), "data-insert-kind": kind, title: `Insert ${label}`,
         onclick: () => {
           const fromMenu = items.id === "component-search-results";
           setTool("move");
@@ -149,7 +153,8 @@ window.EditorWorkspace = { create(adapter) {
   function refresh() {
     adapter.refresh(zoom);
     if (adapter.enabled()) renderPalette();
-    else if (activeTool !== "move") cancel();
+    else if (activeTool !== "move" && !(activeTool === "hand" && adapter.navigationEnabled?.())) cancel();
+    renderToolState();
     const parentButton = $("#select-parent-btn");
     if (parentButton) parentButton.disabled = adapter.selection()?.at(-2) !== "children";
     refreshBounds();
@@ -160,8 +165,8 @@ window.EditorWorkspace = { create(adapter) {
     if (box) box.hidden = true;
   }
 
-  function hoverPath(path) {
-    hovered = path ? locate(path) : null;
+  function hoverPath(path, element = null) {
+    hovered = path ? element || locate(path) : null;
     refreshBounds();
   }
 
@@ -185,9 +190,9 @@ window.EditorWorkspace = { create(adapter) {
     announce(label);
   }
 
-  function showTreeDrop(path, placement) {
+  function showTreeDrop(path, placement, element = null) {
     const parent = adapter.value(adapter.doc(), path.slice(0, -2));
-    showDrop({ path, placement, element: locate(path), axis: adapter.layout(parent) === "horizontal" ? "x" : "y" });
+    showDrop({ path, placement, element: element || locate(path), axis: adapter.layout(parent) === "horizontal" ? "x" : "y" });
   }
 
   function positionAtDrop(doc, path, destination) {
@@ -212,7 +217,8 @@ window.EditorWorkspace = { create(adapter) {
     const placement = inside ? "inside" : ratio < .5 ? "before" : "after";
     const { parentPath, parent: destinationParent } = adapter.destination(adapter.doc(), path, placement, kind ? null : adapter.dragPath());
     let parentElement = element;
-    while (parentElement && pathKey(adapter.nodePath(parentElement)) !== pathKey(parentPath)) parentElement = parentElement.parentElement;
+    while (parentElement && pathKey(adapter.nodePath(parentElement)) !== pathKey(parentPath)
+      && !adapter.matchesDefinition?.(parentElement, parentPath)) parentElement = parentElement.parentElement;
     if (!parentElement) throw new Error("The destination parent is not visible here.");
     const destination = { path, placement, element, axis, parentElement };
     if (adapter.layout(destinationParent) === "freeform") destination.point = documentPoint(event, parentElement);
@@ -240,6 +246,14 @@ window.EditorWorkspace = { create(adapter) {
     if (restoreFocus) $("#shape-menu-btn").focus();
   }
 
+  function closeMoveMenu(restoreFocus = false) {
+    const menu = $("#move-tools-menu");
+    if (!menu) return;
+    menu.hidden = true;
+    $("#move-menu-btn").setAttribute("aria-expanded", "false");
+    if (restoreFocus) $("#move-menu-btn").focus();
+  }
+
   function closeComponentMenu(restoreFocus = false) {
     $("#component-tools-menu").hidden = true;
     $("#component-menu-btn").setAttribute("aria-expanded", "false");
@@ -247,13 +261,35 @@ window.EditorWorkspace = { create(adapter) {
   }
 
   function renderToolState() {
-    document.body.classList.toggle("inspect-creating", activeTool !== "move" && adapter.enabled());
+    document.body.classList.toggle("inspect-creating", creating() && adapter.enabled());
+    const moveButton = $("#move-tool-btn");
+    if (moveButton) {
+      const kind = activeTool === "hand" ? "hand" : "move";
+      const choice = $(`#move-tools-menu [data-move="${kind}"]`);
+      moveButton.dataset.tool = kind;
+      moveButton.replaceChildren(choice.querySelector("svg").cloneNode(true));
+      moveButton.setAttribute("aria-label", choice.querySelector("span").textContent);
+      moveButton.setAttribute("aria-keyshortcuts", choice.querySelector("kbd").textContent);
+      moveButton.title = `${moveButton.getAttribute("aria-label")} (${moveButton.getAttribute("aria-keyshortcuts")})`;
+      for (const option of $("#move-tools-menu").querySelectorAll("[data-move]")) {
+        option.setAttribute("aria-checked", String(option.dataset.move === kind));
+      }
+      const navigationOnly = adapter.navigationEnabled?.() && !adapter.enabled();
+      const controls = [...$("#creation-toolbar").querySelectorAll("[data-toolbar-control]")];
+      for (const control of controls) {
+        control.disabled = !!navigationOnly && !control.closest(".move-tool-group");
+      }
+      if (!controls.some((control) => !control.disabled && control.tabIndex === 0)) {
+        for (const control of controls) control.tabIndex = control === moveButton ? 0 : -1;
+      }
+    }
     for (const button of $("#creation-toolbar").querySelectorAll("[data-tool]")) {
       button.setAttribute("aria-pressed", String(button.dataset.tool === activeTool));
     }
     for (const button of $("#shape-tools-menu").querySelectorAll("[data-shape]")) {
       button.setAttribute("aria-checked", String(button.dataset.shape === shapeTool));
     }
+    adapter.toolChanged?.();
   }
 
   function setTool(kind) {
@@ -273,7 +309,9 @@ window.EditorWorkspace = { create(adapter) {
     }
     renderToolState();
     refreshBounds();
-    announce(kind === "move" ? "Move tool. Select or move a layer." : `${kind[0].toUpperCase() + kind.slice(1)} tool. Click or drag on a layer to create. Enter inserts into the selection; Escape cancels.`);
+    announce(kind === "move" ? "Move tool. Select or move a layer."
+      : kind === "hand" ? "Hand tool. Drag to pan the canvas."
+      : `${kind[0].toUpperCase() + kind.slice(1)} tool. Click or drag on a layer to create. Enter inserts into the selection; Escape cancels.`);
   }
 
   function preparePointer(event, start) {
@@ -297,7 +335,7 @@ window.EditorWorkspace = { create(adapter) {
   }
 
   function beginDrawing(event) {
-    if (!adapter.enabled() || activeTool === "move" || event.button !== 0 || event.isPrimary === false || drawing || preparing) return;
+    if (!adapter.enabled() || !creating() || event.button !== 0 || event.isPrimary === false || drawing || preparing) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     const kind = activeTool, target = event.target.closest?.(adapter.nodeSelector), path = target && adapter.nodePath(target);
@@ -422,7 +460,7 @@ window.EditorWorkspace = { create(adapter) {
     refreshBounds();
   }
 
-  function cancel() {
+  function cancel({ preserveTool = false } = {}) {
     preparing = null;
     finishDrawing(true);
     finishResize(true);
@@ -430,8 +468,9 @@ window.EditorWorkspace = { create(adapter) {
     adapter.setDragPath(null);
     hovered = null;
     clearDrop();
-    activeTool = "move";
+    if (!preserveTool) activeTool = "move";
     closeShapeMenu();
+    closeMoveMenu();
     closeComponentMenu();
     renderToolState();
   }
@@ -450,6 +489,7 @@ window.EditorWorkspace = { create(adapter) {
   }
 
   function selectParent() {
+    if (adapter.selectParent) { adapter.selectParent(); return; }
     if (adapter.selection()?.at(-2) !== "children") return;
     adapter.select(adapter.selection().slice(0, -2));
   }
@@ -477,31 +517,46 @@ window.EditorWorkspace = { create(adapter) {
     $("#creation-toolbar").addEventListener("keydown", (event) => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
-      const index = controls.indexOf(document.activeElement);
-      const next = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + controls.length) % controls.length;
-      focusControl(controls[next]);
+      const enabled = controls.filter((control) => !control.disabled);
+      const index = enabled.indexOf(document.activeElement);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? enabled.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + enabled.length) % enabled.length;
+      focusControl(enabled[next]);
     });
-    $("#shape-menu-btn").addEventListener("click", () => {
-      if (!$("#shape-tools-menu").hidden) { closeShapeMenu(); return; }
-      closeComponentMenu();
-      $("#shape-tools-menu").hidden = false;
-      $("#shape-menu-btn").setAttribute("aria-expanded", "true");
-      $(`#shape-tools-menu [data-shape="${shapeTool}"]`).focus();
-    });
-    $("#shape-tools-menu").addEventListener("keydown", (event) => {
-      const choices = [...$("#shape-tools-menu").querySelectorAll("[data-shape]")];
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeShapeMenu(true); }
-      else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+    for (const type of ["shape", "move"]) {
+      const menu = $(`#${type}-tools-menu`);
+      if (!menu) continue;
+      const trigger = $(`#${type}-menu-btn`);
+      const choices = [...menu.querySelectorAll(`[data-${type}]`)];
+      const close = type === "shape" ? closeShapeMenu : closeMoveMenu;
+      const open = (last = false) => {
+        closeShapeMenu(); closeMoveMenu(); closeComponentMenu();
+        menu.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        (last ? choices.at(-1) : choices.find((choice) => choice.getAttribute("aria-checked") === "true") || choices[0]).focus();
+      };
+      trigger.addEventListener("click", () => menu.hidden ? open() : close());
+      trigger.addEventListener("keydown", (event) => {
+        if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
         event.preventDefault(); event.stopPropagation();
-        const index = choices.indexOf(document.activeElement);
-        const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
-        choices[next].focus();
-      } else if (event.key === "Tab") closeShapeMenu(true);
-    });
-    for (const choice of $("#shape-tools-menu").querySelectorAll("[data-shape]")) choice.addEventListener("click", () => {
-      setTool(choice.dataset.shape);
-      focusControl($("#shape-tool-btn"));
-    });
+        open(event.key === "ArrowUp");
+      });
+      menu.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); }
+        else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+          event.preventDefault(); event.stopPropagation();
+          const index = choices.indexOf(document.activeElement);
+          const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
+          choices[next].focus();
+        } else if (event.key === "Tab") close(true);
+      });
+      menu.addEventListener("focusout", (event) => {
+        if (!menu.contains(event.relatedTarget) && event.relatedTarget !== trigger) close();
+      });
+      for (const choice of choices) choice.addEventListener("click", () => {
+        setTool(choice.dataset[type]);
+        focusControl($(`#${type}-tool-btn`));
+      });
+    }
     $("#component-menu-btn").addEventListener("click", () => {
       if (!$("#component-tools-menu").hidden) { closeComponentMenu(); return; }
       setTool("move");
@@ -526,21 +581,22 @@ window.EditorWorkspace = { create(adapter) {
         event.preventDefault(); event.stopPropagation(); buttons[0]?.click();
       }
     });
-    $("#component-tools-menu").addEventListener("focusout", () => queueMicrotask(() => {
-      if (!$("#component-tools-menu").contains(document.activeElement)) closeComponentMenu();
-    }));
+    $("#component-tools-menu").addEventListener("focusout", (event) => {
+      if (!$("#component-tools-menu").contains(event.relatedTarget) && event.relatedTarget !== $("#component-menu-btn")) closeComponentMenu();
+    });
     document.addEventListener("pointerdown", (event) => {
-      if (!event.target.closest?.("#creation-toolbar-position")) { closeShapeMenu(); closeComponentMenu(); }
+      if (!event.target.closest?.("#creation-toolbar-position")) { closeShapeMenu(); closeMoveMenu(); closeComponentMenu(); }
     });
     adapter.preview().addEventListener("pointerdown", beginDrawing, true);
     adapter.preview().addEventListener("lostpointercapture", (event) => { if (drawing?.pointerId === event.pointerId) cancel(); });
     $("#inspect-zoom")?.addEventListener("change", (event) => {
+      if (adapter.zoomChanged) { adapter.zoomChanged(Number(event.target.value)); return; }
       cancel(); adapter.cancelMove();
       zoom = Number(event.target.value);
       refresh();
     });
-    $("#select-parent-btn").addEventListener("click", selectParent);
-    $("#inspector-dock-btn").addEventListener("click", (event) => {
+    $("#select-parent-btn")?.addEventListener("click", selectParent);
+    $("#inspector-dock-btn")?.addEventListener("click", (event) => {
       const left = document.body.classList.toggle("properties-left");
       event.currentTarget.setAttribute("aria-pressed", String(left));
       event.currentTarget.textContent = left ? "Properties on right" : "Properties on left";
@@ -623,22 +679,23 @@ window.EditorWorkspace = { create(adapter) {
       }
       if (event.target.closest?.("input, textarea, select, [contenteditable], [role=menu], #component-tools-menu") || resizing || drawing || preparing || adapter.moving() || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); selectParent(); }
-      else if (event.key === "Enter" && activeTool !== "move" && (!event.target.closest?.("button, a") || event.target.dataset.tool === activeTool)) {
+      else if (event.key === "Enter" && creating() && (!event.target.closest?.("button, a") || event.target.dataset.tool === activeTool)) {
         event.preventDefault();
         const kind = activeTool;
         Promise.resolve(insert(kind)).then((committed) => {
           if (committed) { setTool("move"); if (kind === "text") adapter.focusText?.(); }
         });
       } else if (!event.repeat) {
-        const kind = { v: "move", f: "frame", r: "rectangle", o: "ellipse", l: event.shiftKey ? "arrow" : "line", t: "text" }[event.key.toLowerCase()];
+        const kind = { v: "move", h: $("#move-tools-menu") ? "hand" : null, f: "frame", r: "rectangle", o: "ellipse", l: event.shiftKey ? "arrow" : "line", t: "text" }[event.key.toLowerCase()];
         if (kind) { event.preventDefault(); setTool(kind); }
       }
     });
   });
   return {
-    refresh, refreshBounds, cancel, clearDrop, showTreeDrop, hoverPath, scale, announce, appendScaleControl,
+    refresh, refreshBounds, cancel, clearDrop, showTreeDrop, hoverPath, scale, announce, appendScaleControl, setTool,
+    tool: () => activeTool,
     rememberSelection: (element) => { selectedElement = element; },
-    wantsCreate: () => activeTool !== "move",
+    wantsCreate: creating,
     busy: () => !!resizing || !!drawing || !!preparing,
   };
 } };
