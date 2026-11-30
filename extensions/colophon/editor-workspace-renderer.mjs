@@ -18,19 +18,23 @@ const icons = {
   chevron: '<path d="m8 10 4 4 4-4"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
+export function renderDropdownCaret() {
+  return '<span class="property-picker-chevron" aria-hidden="true"></span>';
+}
 export function renderCreationToolbar({ hand = false } = {}) {
+  const caret = hand ? renderDropdownCaret() : icon("chevron");
   const button = (kind, label, shortcut, selected = false) => `<button type="button" class="creation-tool" data-tool="${kind}" data-toolbar-control
     aria-label="${label}" title="${label} (${shortcut})" aria-keyshortcuts="${shortcut}" aria-pressed="${selected}" tabindex="${selected ? 0 : -1}">${icon(kind)}</button>`;
   return `<div id="creation-toolbar-position" hidden>
     <div id="creation-toolbar" role="toolbar" aria-label="Canvas tools" aria-orientation="horizontal" aria-describedby="creation-tool-help">
       ${hand ? `<div class="move-tool-group">
         <button type="button" id="move-tool-btn" class="creation-tool" data-tool="move" data-toolbar-control aria-label="Move" title="Move (V)" aria-keyshortcuts="V" aria-pressed="true" tabindex="0">${icon("move")}</button>
-        <button type="button" id="move-menu-btn" class="shape-menu-toggle" data-toolbar-control aria-label="Move tools" title="Move tools" aria-haspopup="menu" aria-controls="move-tools-menu" aria-expanded="false" tabindex="-1">${icon("chevron")}</button>
+        <button type="button" id="move-menu-btn" class="shape-menu-toggle" data-toolbar-control aria-label="Move tools" title="Move tools" aria-haspopup="menu" aria-controls="move-tools-menu" aria-expanded="false" tabindex="-1">${caret}</button>
       </div>` : button("move", "Move", "V", true)}
       ${button("frame", "Frame", "F")}
       <div class="shape-tool-group">
         <button type="button" id="shape-tool-btn" class="creation-tool" data-toolbar-control data-tool="rectangle" aria-label="Rectangle" title="Rectangle (R)" aria-keyshortcuts="R" aria-pressed="false" tabindex="-1">${icon("rectangle")}</button>
-        <button type="button" id="shape-menu-btn" class="shape-menu-toggle" data-toolbar-control aria-label="Shape tools" title="Shape tools" aria-haspopup="menu" aria-controls="shape-tools-menu" aria-expanded="false" tabindex="-1">${icon("chevron")}</button>
+        <button type="button" id="shape-menu-btn" class="shape-menu-toggle" data-toolbar-control aria-label="Shape tools" title="Shape tools" aria-haspopup="menu" aria-controls="shape-tools-menu" aria-expanded="false" tabindex="-1">${caret}</button>
       </div>
       ${button("text", "Text", "T")}
       <button type="button" id="component-menu-btn" class="creation-tool" data-toolbar-control aria-label="Add components" title="Add components" aria-haspopup="dialog" aria-controls="component-tools-menu" aria-expanded="false" tabindex="-1">${icon("components")}</button>

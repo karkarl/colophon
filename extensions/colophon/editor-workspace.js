@@ -587,7 +587,7 @@ window.EditorWorkspace = { create(adapter) {
       zoom = Number(event.target.value);
       refresh();
     });
-    $("#select-parent-btn").addEventListener("click", selectParent);
+    $("#select-parent-btn")?.addEventListener("click", selectParent);
     $("#inspector-dock-btn")?.addEventListener("click", (event) => {
       const left = document.body.classList.toggle("properties-left");
       event.currentTarget.setAttribute("aria-pressed", String(left));

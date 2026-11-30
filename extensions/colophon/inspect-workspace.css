@@ -185,12 +185,29 @@ body.inspect-open .page-nav { left: var(--inspect-left); }
   background: var(--page-nav-surface); color: var(--page-nav-ink);
 }
 #inspect-pages { flex-shrink: 0; border-bottom: 1px solid var(--page-nav-line); }
-#inspect-pages > summary {
-  padding: var(--space-3, 12px); cursor: pointer;
-  font: var(--text-small-size, 14px)/var(--text-small-line-height, 20px) var(--font-body, sans-serif);
+.colophon-editor .inspector-section-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2, 8px);
+  flex-shrink: 0; min-width: 0; padding: var(--space-3, 12px);
+  border: 0; border-bottom: 1px solid var(--page-nav-line);
+  background: var(--page-nav-surface); color: var(--page-nav-ink);
+  font: var(--text-caption-size, 12px)/var(--text-small-line-height, 20px) var(--font-body, sans-serif);
 }
-#inspect-pages > summary:focus-visible,
+#inspect-pages > summary, #layers-toggle-btn { cursor: pointer; list-style: none; }
+#inspect-pages > summary:hover, #layers-toggle-btn:hover { background: var(--page-nav-hover); }
+#layers-toggle-btn { width: 100%; text-align: start; }
+#inspect-pages > summary::-webkit-details-marker { display: none; }
+#inspect-pages:not([open]) > summary .property-picker-chevron,
+#layers-toggle-btn[aria-expanded="false"] .property-picker-chevron { rotate: -90deg; }
+#inspect-pages:not([open]) { border-bottom: 0; }
+#inspect-pages > summary:focus-visible, #layers-toggle-btn:focus-visible,
 .colophon-editor .component-layer-row button:focus-visible { outline: 2px solid var(--page-nav-ink); outline-offset: -2px; }
+#inspect-layers-content { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#inspect-layers-content[hidden] { display: none; }
+#inspect-layers-content .layer-actions { flex-shrink: 0; }
+.colophon-editor .design-inspector-head.inspector-section-heading {
+  margin: calc(-1 * var(--space-2, 8px)) calc(-1 * var(--space-2, 8px)) 0;
+}
+.colophon-editor .inspect-title { min-width: 0; overflow-wrap: anywhere; font: inherit; font-weight: bold; color: inherit; }
 .colophon-editor.inspect-open .page-nav {
   position: static; width: auto; max-height: calc(30vh - var(--space-6, 32px)); border: 0;
 }
@@ -236,6 +253,10 @@ body.inspect-open .page-nav { left: var(--inspect-left); }
   font: var(--text-caption-size, 12px)/var(--text-small-line-height, 20px) var(--font-body, sans-serif);
 }
 #canvas-navigation .btn:hover { background: var(--page-nav-hover); }
+#canvas-navigation .property-select select { appearance: none; padding-inline-end: var(--space-6, 32px); }
+#canvas-navigation .property-picker-chevron { color: var(--page-nav-ink); }
+.colophon-editor :is(#inspect-pages, #layers-toggle-btn, #creation-toolbar, #export-menu-btn) .property-picker-chevron { color: inherit; }
+.colophon-editor #export-menu-btn { display: inline-flex; align-items: center; justify-content: center; }
 #canvas-navigation :focus-visible { outline: 2px solid var(--page-nav-ink); outline-offset: 2px; }
 .colophon-editor .design-inspector .history-actions { justify-content: flex-start; }
 .colophon-editor #creation-toolbar { overflow-x: auto; }

@@ -304,10 +304,14 @@ Open the **Design System** canvas to see the system rendered live:
   mouse button, or **Hand (H)** from the **Move** tool's dropdown. The bottom
   toolbar shows the selected Move/Hand icon. Zoom percentage and **Fit** sit
   immediately left of **Inspect** in the top bar, not over the canvas.
+  Bordered **Undo** and **Redo** buttons sit before zoom. Pages uses the same
+  dropdown caret as zoom, aligned to the right of its heading.
+  Pages, Layers, and the selected-component heading share bold text and a divider.
+  Layers can collapse; selecting a component reopens it to reveal the selection.
   **Fit** shows the whole page. With canvas focus,
   arrows pan, +/- zoom, Shift+1 fits, and Shift+0 returns to 100%.
   Layers stays on the left; narrow views stack Properties below it in the same
-  rail. **Parent** (or Shift+Enter)
+  rail. **Shift+Enter**
   navigates up the layer tree. Escape cancels a drag or resize, and completed
   gestures remain draft edits until **Save to repo**.
 

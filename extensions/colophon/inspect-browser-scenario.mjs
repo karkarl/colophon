@@ -157,6 +157,48 @@ async function inspectCanvasNavigationBehavior() {
       "zoom and Fit remain on the same row to the left of Inspect at every viewport size");
     check(navigationBounds.bottom <= q("#inspect-viewport").getBoundingClientRect().top,
       "navigation controls do not float over the artboards");
+    const undo = q("#layers-undo-btn"), redo = q("#layers-redo-btn"), zoomOut = q("#canvas-zoom-out");
+    check(undo.parentElement === navigation && redo.parentElement === navigation &&
+      undo.nextElementSibling === redo && redo.nextElementSibling === zoomOut,
+      "Undo and Redo precede the zoom controls, not the Layers heading");
+    check(undo.getBoundingClientRect().right <= redo.getBoundingClientRect().left &&
+      redo.getBoundingClientRect().right <= zoomOut.getBoundingClientRect().left, "history controls stay left of zoom on narrow and wide toolbars");
+    check(undo.disabled && redo.disabled, "empty history keeps both buttons disabled");
+    for (const button of [undo, redo]) {
+      for (const property of ["height", "borderTopStyle", "borderTopWidth", "borderTopColor", "borderRadius", "backgroundColor"]) {
+        check(getComputedStyle(button)[property] === getComputedStyle(zoomOut)[property],
+          `history buttons share zoom's ${property}`);
+      }
+    }
+    const zoomCaret = q("#inspect-zoom").parentElement.querySelector(".property-picker-chevron");
+    check(zoomCaret && getComputedStyle(q("#inspect-zoom")).appearance === "none", "Zoom uses the shared caret instead of its native arrow");
+    for (const selector of ["#inspect-pages > summary", "#layers-toggle-btn", "#move-menu-btn", "#shape-menu-btn", "#export-menu-btn"]) {
+      const caret = q(`${selector} .property-picker-chevron`);
+      check(caret && caret.getAttribute("aria-hidden") === "true", `${selector} reuses the decorative zoom caret`);
+      for (const property of ["width", "height", "borderRightWidth", "borderBottomWidth", "transform"]) {
+        check(getComputedStyle(caret, "::before")[property] === getComputedStyle(zoomCaret, "::before")[property],
+          `${selector} matches zoom caret ${property}`);
+      }
+    }
+    const pagesHeading = q("#inspect-pages > summary");
+    const pagesCaret = q("#inspect-pages .property-picker-chevron");
+    check(pagesCaret.getBoundingClientRect().left > pagesHeading.querySelector("strong").getBoundingClientRect().right &&
+      pagesCaret.getBoundingClientRect().right <= pagesHeading.getBoundingClientRect().right &&
+      getComputedStyle(pagesHeading).listStyleType === "none", "Pages has one right-aligned caret, without the native leading triangle");
+    const layersHeading = q("#layers-toggle-btn");
+    for (const label of [q("#inspect-pages summary strong"), q("#inspect-title")]) {
+      for (const property of ["fontFamily", "fontSize", "fontWeight", "lineHeight"]) {
+        check(getComputedStyle(label)[property] === getComputedStyle(layersHeading.querySelector("strong"))[property],
+          `Pages and selected-component headings match Layers ${property}`);
+      }
+    }
+    for (const heading of [pagesHeading, q(".design-inspector-head")]) {
+      check(getComputedStyle(heading).borderBottomStyle === "solid" &&
+        getComputedStyle(heading).borderBottomWidth === getComputedStyle(layersHeading).borderBottomWidth &&
+        getComputedStyle(heading).borderBottomColor === getComputedStyle(layersHeading).borderBottomColor,
+        "Pages and the selected-component heading share the Layers divider");
+    }
+    check(!q("#select-parent-btn") && !q("#design-inspector .inspect-view-controls"), "Colophon omits the Parent button and its empty row");
     check(!q("#canvas-pan-btn"), "the floating text Hand button is removed");
     check(state.page === "canvas-test" && q('[data-foundation-section="colors"]'), "custom page and foundations stay visible");
     check([...document.querySelectorAll(".preview .cname")].map((node) => node.textContent).join("|") === "InspectFixture|Button", "page order and filtering are unchanged");
@@ -166,8 +208,10 @@ async function inspectCanvasNavigationBehavior() {
     check(layersBounds.left === 0 && layersBounds.right <= q("#inspect-viewport").getBoundingClientRect().left,
       "Layers stays to the left of the canvas");
     q("#inspect-pages").open = false;
+    check(getComputedStyle(pagesCaret).rotate === "-90deg", "collapsed Pages points its caret right");
     check(q("#component-layer-tree").getBoundingClientRect().height > 0, "Layers remains visible when Pages collapses");
     q("#inspect-pages").open = true;
+    check(getComputedStyle(pagesCaret).rotate === "none", "expanded Pages restores the downward caret");
     near(q(".page-content").getBoundingClientRect().width, width, "entry preserves the page layout width");
     check([...document.querySelectorAll(".src")].every((node) => getComputedStyle(node).display === "none"), "definitions are not part of the artboard");
     const target = () => q('[data-ds-node-id="inspect-board"]');
@@ -507,7 +551,7 @@ export async function inspectWorkspaceBehavior() {
   check(state.componentPast.length === history && query("#inspect-drop-box").hidden, "cancelled palette drag cannot commit");
 
   choose(textId);
-  query("#select-parent-btn").click();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
   check(node().id === "inspect-flow", "parent navigation follows reparented graph");
   for (const theme of ["dark", "highContrast", "light"]) {
     query(`[data-theme="${theme}"]`).click();

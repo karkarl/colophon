@@ -700,9 +700,20 @@ function renderComponentLayerNode(node, path, depth, root = false) {
   return fragment;
 }
 
+let componentLayerScrollTop = 0;
+
+function setComponentLayersExpanded(expanded) {
+  const content = $("#inspect-layers-content");
+  const list = $("#component-layer-tree");
+  if (!content.hidden) componentLayerScrollTop = list.scrollTop;
+  content.hidden = !expanded;
+  $("#layers-toggle-btn").setAttribute("aria-expanded", String(expanded));
+  if (expanded) list.scrollTop = componentLayerScrollTop;
+}
+
 function renderComponentLayers() {
   const slot = $("#component-layer-tree");
-  const scrollTop = slot.scrollTop;
+  if (!$("#inspect-layers-content").hidden) componentLayerScrollTop = slot.scrollTop;
   const scrollLeft = slot.scrollLeft;
   slot.replaceChildren();
   for (const preview of document.querySelectorAll("#inspect-viewport .preview[data-design-path]")) {
@@ -715,7 +726,7 @@ function renderComponentLayers() {
     slot.append(group);
   }
   if (!slot.childNodes.length) slot.append(el("div", { class: "properties-empty" }, "No component layers on this page."));
-  slot.scrollTop = scrollTop;
+  if (!$("#inspect-layers-content").hidden) slot.scrollTop = componentLayerScrollTop;
   slot.scrollLeft = scrollLeft;
 }
 
@@ -725,6 +736,7 @@ function revealSelectedComponentLayer() {
   const row = [...list.querySelectorAll("[data-component-layer-path]")]
     .find((row) => row.dataset.componentLayerPath === pathKey(state.selection.path));
   if (!row) return;
+  if ($("#inspect-layers-content").hidden) setComponentLayersExpanded(true);
   const bounds = list.getBoundingClientRect();
   const selected = row.getBoundingClientRect();
   if (selected.top < bounds.top) list.scrollTop += selected.top - bounds.top;
@@ -2246,6 +2258,9 @@ window.addEventListener("DOMContentLoaded", () => {
     selectDesignElement(target);
   }, true);
   $("#inspect-attach-btn")?.addEventListener("click", attachDesignSelection);
+  $("#layers-toggle-btn").addEventListener("click", (event) => {
+    setComponentLayersExpanded(event.currentTarget.getAttribute("aria-expanded") !== "true");
+  });
   $("#layers-undo-btn")?.addEventListener("click", () => restoreComponentHistory("undo"));
   $("#layers-redo-btn")?.addEventListener("click", () => restoreComponentHistory("redo"));
   $("#layers-duplicate-btn")?.addEventListener("click", () => {

@@ -359,8 +359,17 @@ stays on the right in a five-spacing-8-unit rail. The Layers list follows the
 current page's ordered previews, not the full registry; selecting a layer reveals
 it on the canvas without changing pages. Retain tree drag/reparent, selection
 feedback, duplicate/delete, and undo/redo. There is no JSON panel or expanded
-component definition. Select layers in Layers or directly on the artboards;
-Parent selects their container. Selecting an artboard element reveals its
+component definition. Pages, Layers, and the selected-component heading share
+bold `caption`-size text in the body font, `small` line height, spacing `3`
+insets, and a host-border bottom divider. Pages and Layers both have a
+right-aligned caret to collapse their contents. Preserve the Layers scroll
+position while collapsed; selecting a canvas layer expands Layers to reveal it.
+Both headers use the sidebar's neutral `--page-nav-hover` backplate on hover,
+expanded or collapsed, keeping ink text, carets, and dividers unchanged.
+Keep the selected-component title and Send to chat together above Properties;
+omit the Parent button and its empty control row. Shift+Enter still selects
+the container. Select layers in Layers or directly on the artboards.
+Selecting an artboard element reveals its
 matching row in Layers, scrolling only that list as far as necessary. Keep the
 current page, canvas pan/zoom, and keyboard focus unchanged. Property edits and
 ordinary rerenders must not pull the Layers list away from where it was scrolled.
@@ -376,7 +385,14 @@ middle-button drag, or Hand pans without moving layers. Put zoom out/in,
 percentage, and Fit in the top bar immediately to the left of Inspect, keeping
 them together when the bar wraps. Reuse Button/SubtlePicker styling, caption
 text, spacing `1` gaps, spacing `2` horizontal padding, and `sm` control radii.
+Undo and Redo precede the zoom controls, using the same bordered Button treatment
+and height, not the borderless Layers-header actions. Retain their tooltips,
+accessible names, and disabled history states.
 Do not put a floating surface, outer border, or shadow around this group.
+Zoom, Move, Shape, Export, Pages, and Layers reuse the shared property-picker chevron.
+Hide Zoom's native select arrow and Pages' native disclosure marker instead of
+displaying two indicators. Place Pages' caret at the far right: down when open,
+right when collapsed. Keep native select and details keyboard behavior.
 Move and Hand share the first icon tool in the bottom toolbar. Its adjacent
 chevron opens a Move/Hand menu, reusing the Shape tools menu's structure,
 tokens, keyboard navigation, and focus return. Show the chosen tool's icon
